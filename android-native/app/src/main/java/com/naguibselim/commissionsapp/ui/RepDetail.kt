@@ -2456,6 +2456,13 @@ private fun roleStatus(item: AdjustmentModel, isAr: Boolean): String {
             }
         }
         "deputyManager" -> tr("${Format.number(role.optDouble("pct", 0.0))}% من مبيعات الإدارة ${money(sales)}", "${Format.number(role.optDouble("pct", 0.0))}% of department sales ${money(sales)}")
-        else -> tr("المبيعات ${money(sales)} · التحصيل ${money(role.optDouble("collections", 0.0))}", "Sales ${money(sales)} · collections ${money(role.optDouble("collections", 0.0))}")
+        else -> {
+            val salesPct = if (role.isNull("salesPct")) null else role.optDouble("salesPct")
+            val collectionPct = if (role.isNull("collectionPct")) null else role.optDouble("collectionPct")
+            tr(
+                "المبيعات ${Format.percent(salesPct)} من التارجت · التحصيل ${Format.percent(collectionPct)} من المبيعات",
+                "Sales ${Format.percent(salesPct)} of target · collections ${Format.percent(collectionPct)} of sales"
+            )
+        }
     }
 }

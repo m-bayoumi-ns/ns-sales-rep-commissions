@@ -218,6 +218,8 @@
       "qty": "m"
     },
     "build": {
+      "roleStaffCollectionsNoSales": "No sales yet, so the collection rate can't be measured",
+      "roleStaffSalesNoTarget": "No reps' targets this month, so sales achievement can't be measured",
       "title": "How the commission is built",
       "description": "Line commission, then each condition: earned ones count, the others show how close the rep is.",
       "base": "Line commission (price ranges + products)",
@@ -253,10 +255,10 @@
       "roleDeptNoTarget": "No department target set in settings",
       "roleDeputy": "{pct}% of the department's sales {sales}",
       "salesCollections": "Sales & collections commission",
-      "roleStaffSales": "Total sales {total} → tier {tier}: {rate}% = {commission}",
-      "roleStaffSalesNone": "Total sales {total} → no tier reached",
-      "roleStaffCollections": "Total collections {total} → tier {tier}: {rate}% = {commission}",
-      "roleStaffCollectionsNone": "Total collections {total} → no tier reached"
+      "roleStaffSales": "Department sales at {pct} of the target → tier {tier}: {amount}",
+      "roleStaffSalesNone": "Department sales at {pct} of the target → no tier reached",
+      "roleStaffCollections": "Collections at {pct} of sales → tier {tier}: {amount}",
+      "roleStaffCollectionsNone": "Collections at {pct} of sales → no tier reached"
     },
     "next": {
       "title": "What would raise the commission",
@@ -537,9 +539,9 @@
     "reps": {
       "role_salesCollections": "Sales & collections employee",
       "staffTitle": "Sales & collections employee",
-      "staffHint": "For an employee who isn't a sales rep. The tier whose range holds the month's total pays its % of that total — once for the department's total sales, once for its total collections. The two are added.",
-      "staffSales": "On total sales",
-      "staffCollections": "On total collections",
+      "staffHint": "For an employee who isn't a sales rep. A fixed amount for each percentage range — once for sales achievement, once for the collection rate; the two are added.",
+      "staffSales": "Sales: department sales as % of the total target of all reps",
+      "staffCollections": "Collections: collections ÷ sales (%)",
       "amountFrom": "Total from",
       "addPerson": "Add an employee who isn't in the target sheet",
       "addPersonPlaceholder": "Employee name",
@@ -553,6 +555,9 @@
       "role_deputyManager": "Deputy Department Manager",
       "team": "Team members",
       "teamChoose": "{count, plural, =0 {Choose team members} one {# team member} other {# team members}}",
+      "stepAmount": "Amount",
+      "pctTo": "To less than %",
+      "pctFrom": "From %",
       "rolesTitle": "Role commissions",
       "rolesHint": "Added to the person's commission each month, on top of their own sales commission.",
       "teamTiersTitle": "Team Leader: % of the team's sales by price",

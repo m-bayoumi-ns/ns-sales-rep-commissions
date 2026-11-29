@@ -54,14 +54,17 @@ export function RoleBreakdown({ item, className }: { item: Adjustment; className
     return <span className={className}>{text}</span>;
   }
   if (role.role === "salesCollections") {
-    const part = (kind: "Sales" | "Collections", total: number, tier: { index: number; rate: number; commission: number } | undefined) =>
-      tier && tier.index >= 0
-        ? t(`roleStaff${kind}`, { total: money(total), tier: tier.index + 1, rate: formatNumber(tier.rate), commission: formatNumber(tier.commission) })
-        : t(`roleStaff${kind}None`, { total: money(total) });
+    const pct = (value: number | null | undefined) => (value == null ? "—" : `${formatNumber(Math.round(value * 10) / 10)}%`);
+    const part = (kind: "Sales" | "Collections", value: number | null | undefined, step: { index: number; amount: number } | undefined) =>
+      value == null
+        ? t(kind === "Sales" ? "roleStaffSalesNoTarget" : "roleStaffCollectionsNoSales")
+        : step && step.index >= 0
+          ? t(`roleStaff${kind}`, { pct: pct(value), tier: step.index + 1, amount: formatNumber(step.amount) })
+          : t(`roleStaff${kind}None`, { pct: pct(value) });
     return (
       <span className={className}>
-        <span className="block">{part("Sales", role.sales, role.salesTier)}</span>
-        <span className="block">{part("Collections", role.collections ?? 0, role.collectionTier)}</span>
+        <span className="block">{part("Sales", role.salesPct, role.salesStep)}</span>
+        <span className="block">{part("Collections", role.collectionPct, role.collectionStep)}</span>
       </span>
     );
   }

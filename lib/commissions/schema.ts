@@ -77,6 +77,15 @@ const THREE_EMPTY_TIERS = [
   { from: 0, to: null, rate: 0 },
 ];
 
+/** A percentage range [from %, to %) that pays a fixed amount. */
+export const pctStepSchema = z.object({ from: nonNeg.default(0), to: optNum, amount: nonNeg.default(0) });
+export type PctStep = z.infer<typeof pctStepSchema>;
+const THREE_EMPTY_STEPS = [
+  { from: 0, to: null, amount: 0 },
+  { from: 0, to: null, amount: 0 },
+  { from: 0, to: null, amount: 0 },
+];
+
 /** Commissions of the management roles. */
 export const roleRulesSchema = z.object({
   /** Team Leader: % of the team's sales by unit price (after discount); 3 price tiers [from, to). */
@@ -89,11 +98,12 @@ export const roleRulesSchema = z.object({
   /** Deputy Department Manager: % of the department's total sales. */
   deputyPct: pct.default(0),
   /**
-   * Sales & collections employee (need not be a sales rep): the tier whose [from, to) range holds the
-   * department's total sales pays its % of those sales; the same, separately, for total collections.
+   * Sales & collections employee (need not be a sales rep): fixed amounts by percentage ranges [from %, to %).
+   * Sales: the department's sales as a % of the total target of all reps. Collections: collections ÷ sales (%).
+   * The step holding each percentage pays its amount; the two are added.
    */
-  staffSalesTiers: z.array(tierSchema).max(3).default(THREE_EMPTY_TIERS),
-  staffCollectionTiers: z.array(tierSchema).max(3).default(THREE_EMPTY_TIERS),
+  staffSalesSteps: z.array(pctStepSchema).max(3).default(THREE_EMPTY_STEPS),
+  staffCollectionSteps: z.array(pctStepSchema).max(3).default(THREE_EMPTY_STEPS),
 });
 export type RoleRules = z.infer<typeof roleRulesSchema>;
 export const DEFAULT_ROLE_RULES: RoleRules = roleRulesSchema.parse({});

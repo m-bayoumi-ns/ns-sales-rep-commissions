@@ -1,4 +1,4 @@
-import { DEFAULT_ROLE_RULES, type Category, type CommissionSettings, type ProductRule, type Role, type RoleRules, type Rules, type TargetUnit, type Tier } from "./schema";
+import { DEFAULT_ROLE_RULES, type Category, type PctStep, type CommissionSettings, type ProductRule, type Role, type RoleRules, type Rules, type TargetUnit, type Tier } from "./schema";
 
 /**
  * The commission calculation — pure (no Odoo, no storage), so it is unit-tested and runs the same
@@ -80,10 +80,13 @@ export type RoleCommission = {
   excess?: number;
   /** Deputy. */
   pct?: number;
-  /** Sales & collections employee: the tier paid on each total (index into the configured tiers, -1 = none). */
+  /** Sales & collections employee: the department's collections, target, and the step paid for each %. */
   collections?: number;
-  salesTier?: { index: number; rate: number; commission: number };
-  collectionTier?: { index: number; rate: number; commission: number };
+  departmentTarget?: number | null;
+  salesPct?: number | null;
+  collectionPct?: number | null;
+  salesStep?: { index: number; amount: number };
+  collectionStep?: { index: number; amount: number };
 };
 
 export type RoleInput = {
@@ -95,13 +98,15 @@ export type RoleInput = {
   departmentSales?: number;
   /** Sales & collections employee: the department's total collections this month. */
   departmentCollections?: number;
+  /** Sales & collections employee: total target of the reps (prorated to date in an open month). */
+  departmentTarget?: number | null;
 };
 
-/** The tier whose [from, to) range holds the amount pays its % of the whole amount. */
-function amountTier(tiers: Tier[], amount: number) {
-  const index = tiers.findIndex((tier) => tier.rate > 0 && amount >= tier.from && (tier.to == null || amount < tier.to));
-  const rate = index >= 0 ? tiers[index].rate : 0;
-  return { index, rate, commission: round2(Math.max(0, (amount * rate) / 100)) };
+/** The step whose [from %, to %) range holds the percentage pays its fixed amount. */
+function pctStep(steps: PctStep[], pct: number | null) {
+  if (pct == null) return { index: -1, amount: 0 };
+  const index = steps.findIndex((step) => step.amount > 0 && pct >= step.from && (step.to == null || pct < step.to));
+  return { index, amount: index >= 0 ? steps[index].amount : 0 };
 }
 
 function teamTierIndex(tiers: Tier[], unitPrice: number): number {
@@ -135,9 +140,22 @@ export function roleCommission(rules: RoleRules | undefined, input: RoleInput): 
   }
   if (input.role === "salesCollections") {
     const collections = round2(input.departmentCollections ?? 0);
-    const salesTier = amountTier(roles.staffSalesTiers, sales);
-    const collectionTier = amountTier(roles.staffCollectionTiers, collections);
-    return { role: "salesCollections", sales, collections, amount: round2(salesTier.commission + collectionTier.commission), salesTier, collectionTier };
+    const target = input.departmentTarget != null && input.departmentTarget > 0 ? input.departmentTarget : null;
+    const salesPct = target ? (100 * sales) / target : null;
+    const collectionPct = sales > 0 ? (100 * collections) / sales : null;
+    const salesStep = pctStep(roles.staffSalesSteps, salesPct);
+    const collectionStep = pctStep(roles.staffCollectionSteps, collectionPct);
+    return {
+      role: "salesCollections",
+      sales,
+      collections,
+      departmentTarget: target,
+      salesPct,
+      collectionPct,
+      amount: round2(salesStep.amount + collectionStep.amount),
+      salesStep,
+      collectionStep,
+    };
   }
   return { role: "deputyManager", sales, amount: round2(Math.max(0, (sales * roles.deputyPct) / 100)), pct: roles.deputyPct };
 }

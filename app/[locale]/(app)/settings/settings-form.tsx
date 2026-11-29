@@ -10,7 +10,7 @@ import { rateChanges } from "@/lib/commissions/changes";
 import { matchRep, normalizeName } from "@/lib/commissions/names";
 import type { ProductSearchResult } from "@/lib/commissions/odoo";
 import type { CommissionNotification } from "@/lib/commissions/notifications";
-import { ROLES, type CommissionSettings, type ProductRule, type RepSetting, type Role, type RoleRules, type Rules, type Tier } from "@/lib/commissions/schema";
+import { ROLES, type CommissionSettings, type PctStep, type ProductRule, type RepSetting, type Role, type RoleRules, type Rules, type Tier } from "@/lib/commissions/schema";
 import type { SheetProductCommission } from "@/lib/commissions/storage";
 import type { RepEntry } from "@/lib/commissions/view";
 import { formatDateTime, formatMonth, formatNumber } from "@/lib/format";
@@ -619,6 +619,31 @@ function TierRows({ tiers, onChange, fromLabel, unit }: { tiers: Tier[]; onChang
   );
 }
 
+/** Percentage ranges [from %, to %) that each pay a fixed amount. */
+function StepRows({ steps, onChange }: { steps: PctStep[]; onChange: (steps: PctStep[]) => void }) {
+  const t = useTranslations("settings.reps");
+  const rows = [0, 1, 2].map((index) => steps[index] ?? { from: 0, to: null, amount: 0 });
+  const set = (index: number, patch: Partial<PctStep>) => onChange(rows.map((step, i) => (i === index ? { ...step, ...patch } : step)));
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.map((step, index) => (
+        <div key={index} className="grid grid-cols-[auto_1fr_1fr_1fr] items-end gap-2">
+          <span className="pb-2 text-xs font-semibold text-muted-foreground">{t("tierLabel", { n: index + 1 })}</span>
+          <Field label={t("pctFrom")}>
+            <NumberInput label={t("pctFrom")} value={step.from} onChange={(value) => set(index, { from: value ?? 0 })} suffix="%" />
+          </Field>
+          <Field label={t("pctTo")}>
+            <NumberInput label={t("pctTo")} value={step.to} onChange={(value) => set(index, { to: value })} placeholder={t("noLimit")} suffix="%" />
+          </Field>
+          <Field label={t("stepAmount")}>
+            <NumberInput label={t("stepAmount")} value={step.amount} onChange={(value) => set(index, { amount: value ?? 0 })} suffix={t("egp")} />
+          </Field>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RoleRulesEditor({ roles, onChange }: { roles: RoleRules; onChange: (patch: Partial<RoleRules>) => void }) {
   const t = useTranslations("settings.reps");
   return (
@@ -658,11 +683,11 @@ function RoleRulesEditor({ roles, onChange }: { roles: RoleRules; onChange: (pat
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col gap-2">
               <span className="text-xs font-semibold">{t("staffSales")}</span>
-              <TierRows tiers={roles.staffSalesTiers} onChange={(staffSalesTiers) => onChange({ staffSalesTiers })} fromLabel={t("amountFrom")} unit={t("egp")} />
+              <StepRows steps={roles.staffSalesSteps} onChange={(staffSalesSteps) => onChange({ staffSalesSteps })} />
             </div>
             <div className="flex flex-col gap-2">
               <span className="text-xs font-semibold">{t("staffCollections")}</span>
-              <TierRows tiers={roles.staffCollectionTiers} onChange={(staffCollectionTiers) => onChange({ staffCollectionTiers })} fromLabel={t("amountFrom")} unit={t("egp")} />
+              <StepRows steps={roles.staffCollectionSteps} onChange={(staffCollectionSteps) => onChange({ staffCollectionSteps })} />
             </div>
           </div>
         </section>

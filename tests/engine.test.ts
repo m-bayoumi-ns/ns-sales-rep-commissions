@@ -512,13 +512,13 @@ describe("management role commissions", () => {
     deptManagerFixed: 5000,
     deptManagerOverPct: 1,
     deputyPct: 0.25,
-    staffSalesTiers: [
-      { from: 0, to: 1_000_000, rate: 0.1 },
-      { from: 1_000_000, to: 2_000_000, rate: 0.2 },
-      { from: 2_000_000, to: null, rate: 0.3 },
+    staffSalesSteps: [
+      { from: 80, to: 100, amount: 1000 },
+      { from: 100, to: 120, amount: 2000 },
+      { from: 120, to: null, amount: 3000 },
     ],
-    staffCollectionTiers: [
-      { from: 500_000, to: null, rate: 0.5 },
+    staffCollectionSteps: [
+      { from: 90, to: null, amount: 1500 },
     ],
   };
 
@@ -538,12 +538,16 @@ describe("management role commissions", () => {
   it("Deputy: % of the department's sales", () => {
     expect(roleCommission(roles, { role: "deputyManager", departmentSales: 2_000_000 }).amount).toBe(5000);
   });
-  it("Sales & collections employee: the tier holding each total pays its % of it", () => {
-    const result = roleCommission(roles, { role: "salesCollections", departmentSales: 1_500_000, departmentCollections: 400_000 });
-    expect(result.salesTier).toEqual({ index: 1, rate: 0.2, commission: 3000 });
-    expect(result.collectionTier?.index).toBe(-1);
-    expect(result.amount).toBe(3000);
-    expect(roleCommission(roles, { role: "salesCollections", departmentSales: 2_500_000, departmentCollections: 600_000 }).amount).toBe(7500 + 3000);
+  it("Sales & collections employee: a fixed amount for the % range of sales achievement and of collections", () => {
+    const result = roleCommission(roles, { role: "salesCollections", departmentSales: 1_100_000, departmentCollections: 880_000, departmentTarget: 1_000_000 });
+    expect(result.salesPct).toBeCloseTo(110);
+    expect(result.salesStep).toEqual({ index: 1, amount: 2000 });
+    expect(result.collectionPct).toBeCloseTo(80);
+    expect(result.collectionStep?.index).toBe(-1);
+    expect(result.amount).toBe(2000);
+    expect(roleCommission(roles, { role: "salesCollections", departmentSales: 1_300_000, departmentCollections: 1_300_000, departmentTarget: 1_000_000 }).amount).toBe(3000 + 1500);
+    // No target → sales achievement can't be measured; collections still count.
+    expect(roleCommission(roles, { role: "salesCollections", departmentSales: 1_000_000, departmentCollections: 950_000, departmentTarget: null }).amount).toBe(1500);
   });
   it("adds to the person's total, not scaled by collections", () => {
     const withRoles = settingsSchema.parse({ ...settings, rules: { ...settings.rules, roles } });

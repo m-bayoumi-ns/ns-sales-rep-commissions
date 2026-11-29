@@ -309,10 +309,12 @@ export async function getCommissionsView(user: AppUser, month: string, repKey: s
   const collectedBy = Map.groupBy(collections, (row) => row.repId);
   const departmentSales = needsAll ? lines.reduce((sum, line) => sum + line.amount, 0) : 0;
   const departmentCollections = needsAll ? collections.reduce((sum, row) => sum + row.amount, 0) : 0;
+  // Total target of the sheet's reps, prorated to the days elapsed in an open month (like each rep's achievement).
+  const departmentTarget = setup.reps.filter((rep) => !rep.extra).reduce((sum, rep) => sum + (rep.totalTarget ?? 0), 0) * (clock.closed ? 1 : clock.elapsedDays / clock.monthDays);
   const repByName = new Map(setup.reps.map((rep) => [normalizeName(rep.name), rep]));
   const roleInputFor = (rep: RepEntry): RoleInput | null => {
     if (!rep.role) return null;
-    if (rep.role !== "teamLeader") return { role: rep.role, departmentSales, departmentCollections };
+    if (rep.role !== "teamLeader") return { role: rep.role, departmentSales, departmentCollections, departmentTarget };
     const memberIds = new Set<number>();
     for (const name of rep.team) {
       const member = repByName.get(normalizeName(name));
