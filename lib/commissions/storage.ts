@@ -182,7 +182,8 @@ export async function saveSettings(settings: CommissionSettings) {
   await upload(settingsPath(settings.month), JSON.stringify({
     ...commissionSettings,
     products: commissionSettings.products.filter((product) => product.templateId > 0),
-    reps: reps.map(({ name, odooUserId }) => ({ name, odooUserId })),
+    // Kept per rep: the Odoo link and the month's management role (Team Leader → their team).
+    reps: reps.map(({ name, odooUserId, role, team }) => ({ name, odooUserId, role: role ?? null, team: role === "teamLeader" ? team : [] })),
   }, null, 2));
   settingsCache.delete(settings.month);
 }
