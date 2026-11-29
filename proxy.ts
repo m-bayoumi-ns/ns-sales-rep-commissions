@@ -18,10 +18,6 @@ const intl = createMiddleware(routing);
  * user's permissions again on the server (lib/auth/dal.ts).
  */
 export default async function proxy(request: NextRequest) {
-  const response = intl(request);
-  // Locale redirects (e.g. "/" → "/en/…") go out as they are.
-  if (response.headers.has("location")) return response;
-
   const [, segment, ...rest] = request.nextUrl.pathname.split("/");
   const locale = isLocale(segment) ? segment : routing.defaultLocale;
   // Public page: sign-in. Seller accounts are provisioned by administrators.
@@ -35,6 +31,10 @@ export default async function proxy(request: NextRequest) {
   const url = supabaseVars.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = supabaseVars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  // The session is checked (and refreshed) BEFORE next-intl builds its response: next-intl copies the
+  // request headers at that moment, so the page then reads the refreshed cookies. Refreshing after it left
+  // the page with the old, already-used refresh token, which failed → "session expired" → login → home.
+  const refreshed: { name: string; value: string; options: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
   // Local demo mode (lib/dev.ts): a demo admin is always signed in.
   let signedIn = process.env.NODE_ENV === "development" && process.env.NS_DEMO_DATA === "1";
   if (!signedIn && url && anonKey) {
@@ -43,9 +43,9 @@ export default async function proxy(request: NextRequest) {
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll(cookiesToSet) {
-          for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
           for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options);
+            request.cookies.set(name, value);
+            refreshed.push({ name, value, options });
           }
         },
       },
@@ -54,6 +54,11 @@ export default async function proxy(request: NextRequest) {
     const { data } = await supabase.auth.getClaims();
     signedIn = Boolean(data?.claims?.sub);
   }
+
+  const response = intl(request);
+  for (const { name, value, options } of refreshed) response.cookies.set(name, value, options);
+  // Locale redirects (e.g. "/" → "/en/…") go out as they are.
+  if (response.headers.has("location")) return response;
 
   if (!signedIn && !isLoginPage && !isOpenPage) {
     const login = new URL(`/${locale}/login`, request.url);

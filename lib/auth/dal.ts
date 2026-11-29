@@ -5,6 +5,7 @@ import { redirect } from "@/i18n/navigation";
 import { isLocale, routing } from "@/i18n/routing";
 import { isDemoMode } from "@/lib/dev";
 import { isSupabaseConfigured } from "@/lib/env";
+import { getActiveProject } from "@/lib/supabase/active";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { loadAppUser } from "./profile";
 import type { AppUser } from "./types";
@@ -26,6 +27,9 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 /** Uncached session read — for Route Handlers (exports), which re-check on every request. */
 export async function readSessionUser(): Promise<AppUser | null> {
   if (isDemoMode()) return DEMO_USER;
+  // Same Supabase project as the proxy that let the request in (1 or 2): resolved for this request, not a
+  // possibly unresolved default — otherwise a project-2 session fails to verify against project 1.
+  await getActiveProject();
   if (!isSupabaseConfigured()) return null;
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.getClaims();
