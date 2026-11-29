@@ -15,6 +15,7 @@ import { BarList, Money, Note, Section, SURFACES } from "@/components/finance/re
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import type { Adjustment, Regime } from "@/lib/commissions/engine";
+import { isRoleKey, RoleBreakdown } from "./role-commission";
 import type { Category, CommissionSettings } from "@/lib/commissions/schema";
 import type { CommissionsView, RepDetail as Detail } from "@/lib/commissions/view";
 import { formatCompactCurrency, formatCurrency, formatNumber, formatPercent, formatRate } from "@/lib/format";
@@ -275,7 +276,7 @@ function BuildUp({ view, detail, locale }: { view: CommissionsView; detail: Deta
 
 function AdjustmentRow({ item, rules, locale, replaced }: { item: Adjustment; rules: CommissionSettings["rules"]; locale: Locale; replaced: boolean }) {
   const t = useTranslations("cm.build");
-  const earned = item.key === "collectionShare" ? item.applies : item.met && item.applies && !replaced;
+  const earned = item.key === "collectionShare" ? item.applies : item.met && item.applies && (isRoleKey(item.key) || !replaced);
   const Icon = earned ? (item.amount < 0 ? CircleMinusIcon : BadgeCheckIcon) : CircleDashedIcon;
   const label = {
     allTargets: t("allTargets", { pct: rules.allTargetsBonusPct }),
@@ -286,6 +287,10 @@ function AdjustmentRow({ item, rules, locale, replaced }: { item: Adjustment; ru
     collectionShare: t("collectionShare"),
     lowRate: "",
     oldTiers: "",
+    teamLeader: t("teamLeader"),
+    deptManager: t("deptManager"),
+    deputyManager: t("deputyManager"),
+    salesCollections: t("salesCollections"),
   }[item.key];
   const status =
     item.key === "salesLadder"
@@ -303,7 +308,11 @@ function AdjustmentRow({ item, rules, locale, replaced }: { item: Adjustment; ru
         <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", earned ? (item.amount < 0 ? "text-destructive" : "text-success") : "")} />
         <span className="flex min-w-0 flex-col">
           <span className={cn("text-sm", earned && "font-medium text-foreground")}>{label}</span>
-          <span className="text-xs">{item.met && !item.applies && !replaced ? t("notUnderSystem") : status}</span>
+          {isRoleKey(item.key) ? (
+            <RoleBreakdown item={item} className="text-xs" />
+          ) : (
+            <span className="text-xs">{item.met && !item.applies && !replaced ? t("notUnderSystem") : status}</span>
+          )}
         </span>
       </span>
       <span dir="ltr" className={cn("shrink-0 font-semibold tabular-nums", earned && (item.amount < 0 ? "text-destructive" : "text-success"))}>

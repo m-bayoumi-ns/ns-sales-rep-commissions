@@ -1,4 +1,4 @@
-import type { Category, CommissionSettings, ProductRule, Rules, TargetUnit, Tier } from "./schema";
+import { DEFAULT_ROLE_RULES, type Category, type CommissionSettings, type ProductRule, type Role, type RoleRules, type Rules, type TargetUnit, type Tier } from "./schema";
 
 /**
  * The commission calculation — pure (no Odoo, no storage), so it is unit-tested and runs the same
@@ -18,6 +18,11 @@ import type { Category, CommissionSettings, ProductRule, Rules, TargetUnit, Tier
  * 4. Collections ÷ sales is applied to the commission component only, with no upper cap; bonuses and deductions
  *    are added afterward without being scaled by collections.
  * 5. A note is flagged when month-end sales are below the minimum (478,000).
+ * 6. Management roles add their own commission on top (not scaled by collections):
+ *      • Team Leader: % of the team members' sales, by the unit price tier of each line (3 tiers);
+ *      • Department Manager: a fixed amount once the department's total sales reach the target,
+ *        plus % of the sales above it;
+ *      • Deputy Department Manager: % of the department's total sales.
  */
 
 export type SaleLine = {
@@ -40,7 +45,7 @@ export type RepData = {
 export type Regime = "noTarget" | "low" | "old" | "full";
 
 export type Adjustment = {
-  key: "allTargets" | "slowDeduction" | "cash" | "collection" | "salesLadder" | "lowRate" | "oldTiers" | "collectionShare";
+  key: "allTargets" | "slowDeduction" | "cash" | "collection" | "salesLadder" | "lowRate" | "oldTiers" | "collectionShare" | Role;
   /** Condition met (the bonus is earned / the deduction applies). */
   met: boolean;
   /** Counts toward the total under the current system. */
@@ -53,7 +58,89 @@ export type Adjustment = {
   /** Cash / collections bonus: the target achievement (%) also required, and where the rep is. */
   /** `preset`: false when the minimum is not set in the month's settings and the 100 % default applies. */
   gate?: { required: number; achievement: number | null; met: boolean; preset: boolean };
+  /** Management role commission: how it was worked out. */
+  role?: RoleCommission;
 };
+
+/** What a management role earns this month, and from which sales. */
+export type RoleCommission = {
+  role: Role;
+  /** Sales the role earns on: the team's (Team Leader) or the department's total. */
+  sales: number;
+  amount: number;
+  /** Team Leader: one row per configured price tier. */
+  tiers?: { from: number; to: number | null; rate: number; sales: number; commission: number }[];
+  /** Team Leader: team members counted. */
+  teamSize?: number;
+  /** Department Manager. */
+  target?: number | null;
+  targetMet?: boolean;
+  fixed?: number;
+  overPct?: number;
+  excess?: number;
+  /** Deputy. */
+  pct?: number;
+  /** Sales & collections employee: the tier paid on each total (index into the configured tiers, -1 = none). */
+  collections?: number;
+  salesTier?: { index: number; rate: number; commission: number };
+  collectionTier?: { index: number; rate: number; commission: number };
+};
+
+export type RoleInput = {
+  role: Role;
+  /** Team Leader: the sale lines of the reps reporting to them. */
+  teamLines?: SaleLine[];
+  teamSize?: number;
+  /** Department Manager / Deputy / Sales & collections employee: the department's total sales this month. */
+  departmentSales?: number;
+  /** Sales & collections employee: the department's total collections this month. */
+  departmentCollections?: number;
+};
+
+/** The tier whose [from, to) range holds the amount pays its % of the whole amount. */
+function amountTier(tiers: Tier[], amount: number) {
+  const index = tiers.findIndex((tier) => tier.rate > 0 && amount >= tier.from && (tier.to == null || amount < tier.to));
+  const rate = index >= 0 ? tiers[index].rate : 0;
+  return { index, rate, commission: round2(Math.max(0, (amount * rate) / 100)) };
+}
+
+function teamTierIndex(tiers: Tier[], unitPrice: number): number {
+  return tiers.findIndex((tier) => tier.rate > 0 && unitPrice >= tier.from && (tier.to == null || unitPrice < tier.to));
+}
+
+/** Pure: a management role's commission from the month's role rules. */
+export function roleCommission(rules: RoleRules | undefined, input: RoleInput): RoleCommission {
+  const roles = rules ?? DEFAULT_ROLE_RULES;
+  if (input.role === "teamLeader") {
+    const tiers = roles.teamLeaderTiers.map((tier) => ({ from: tier.from, to: tier.to, rate: tier.rate, sales: 0, commission: 0 }));
+    let sales = 0;
+    for (const line of input.teamLines ?? []) {
+      sales += line.amount;
+      const unitPrice = line.qty ? Math.abs(line.amount / line.qty) : Math.abs(line.amount);
+      const index = teamTierIndex(roles.teamLeaderTiers, unitPrice);
+      if (index < 0) continue;
+      tiers[index].sales += line.amount;
+      tiers[index].commission += (line.amount * tiers[index].rate) / 100;
+    }
+    const rounded = tiers.map((tier) => ({ ...tier, sales: round2(tier.sales), commission: round2(tier.commission) }));
+    return { role: "teamLeader", sales: round2(sales), amount: round2(Math.max(0, rounded.reduce((sum, tier) => sum + tier.commission, 0))), tiers: rounded, teamSize: input.teamSize ?? 0 };
+  }
+  const sales = round2(input.departmentSales ?? 0);
+  if (input.role === "deptManager") {
+    const target = roles.deptManagerTarget;
+    const targetMet = target != null && target > 0 && sales >= target;
+    const excess = targetMet ? round2(sales - target) : 0;
+    const amount = targetMet ? round2(roles.deptManagerFixed + (excess * roles.deptManagerOverPct) / 100) : 0;
+    return { role: "deptManager", sales, amount, target, targetMet, fixed: roles.deptManagerFixed, overPct: roles.deptManagerOverPct, excess };
+  }
+  if (input.role === "salesCollections") {
+    const collections = round2(input.departmentCollections ?? 0);
+    const salesTier = amountTier(roles.staffSalesTiers, sales);
+    const collectionTier = amountTier(roles.staffCollectionTiers, collections);
+    return { role: "salesCollections", sales, collections, amount: round2(salesTier.commission + collectionTier.commission), salesTier, collectionTier };
+  }
+  return { role: "deputyManager", sales, amount: round2(Math.max(0, (sales * roles.deputyPct) / 100)), pct: roles.deputyPct };
+}
 
 export type BucketResult = { key: string; qty: number; amount: number; commission: number; rate: number | null };
 export type RangeResult = BucketResult & { target: number | null; targetToDate: number | null; unit: TargetUnit; achieved: number; achievement: number | null };
@@ -185,7 +272,7 @@ export function slowTargetOf(targets: RepTargets): number | null {
   return targets.slowTarget != null && targets.slowTarget > 0 ? targets.slowTarget : null;
 }
 
-export function calculate(settings: CommissionSettings, targets: RepTargets, data: RepData, options: { monthClosed: boolean; targetProgress?: number }): RepResult {
+export function calculate(settings: CommissionSettings, targets: RepTargets, data: RepData, options: { monthClosed: boolean; targetProgress?: number; role?: RoleInput | null }): RepResult {
   const { tiers, products, rules } = settings;
   const tierBuckets: BucketResult[] = tiers.map((tier, index) => ({ key: String.fromCharCode(65 + index), qty: 0, amount: 0, commission: 0, rate: tier.rate }));
   const oldTierBuckets: BucketResult[] = rules.oldSystemTiers.map((tier, index) => ({ key: String.fromCharCode(65 + index), qty: 0, amount: 0, commission: 0, rate: tier.rate }));
@@ -367,6 +454,19 @@ export function calculate(settings: CommissionSettings, targets: RepTargets, dat
     current: sales,
     threshold: nextLadderStep(rules.salesBonuses, sales),
   });
+
+  if (options.role) {
+    const earned = roleCommission(rules.roles, options.role);
+    add({
+      key: earned.role,
+      met: earned.amount > 0,
+      applies: true,
+      value: earned.amount,
+      current: earned.sales,
+      threshold: earned.role === "deptManager" ? (earned.target ?? null) : null,
+      role: earned,
+    });
+  }
 
   let commissionComponent: number;
   if (regime === "low") {

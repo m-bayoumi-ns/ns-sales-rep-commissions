@@ -2336,7 +2336,8 @@ private fun StatementAdjustmentRow(
     isAr: Boolean
 ) {
     val c = LocalNsColors.current
-    val independent = item.key == "cash" || item.key == "collection" || item.key == "slowDeduction"
+    val isRole = item.key in ROLE_KEYS
+    val independent = item.key == "cash" || item.key == "collection" || item.key == "slowDeduction" || isRole
     val earned = if (item.key == "collectionShare") item.applies else (item.met && item.applies && (independent || !replaced))
 
     val icon = when {
@@ -2357,10 +2358,15 @@ private fun StatementAdjustmentRow(
         "collection" -> tr("التحصيلات أكثر من ${Format.integer(rules.collectionPct)}% من المبيعات", "Collections above ${Format.integer(rules.collectionPct)}% of sales")
         "salesLadder" -> tr("حافز المبيعات الشهرية", "Monthly sales bonus")
         "collectionShare" -> tr("تعديل العمولة حسب نسبة التحصيل", "Commission adjusted by collections")
+        "teamLeader" -> tr("عمولة قائد الفريق", "Team Leader commission")
+        "deptManager" -> tr("عمولة مدير الإدارة", "Department Manager commission")
+        "deputyManager" -> tr("عمولة نائب مدير الإدارة", "Deputy Department Manager commission")
+        "salesCollections" -> tr("عمولة المبيعات والتحصيل", "Sales & collections commission")
         else -> item.key
     }
 
     val statusText = when {
+        isRole -> roleStatus(item, isAr)
         item.met && !item.applies && !replaced -> tr("تحقق، لكنه لا يُصرف في النظام الحالي", "Met, but not paid under the current system")
         item.key == "salesLadder" -> when {
             item.met -> tr("مستحق عند مبيعات ${Format.compactCurrency(item.current, isAr)}", "Earned at ${Format.compactCurrency(item.current, isAr)} of sales")
@@ -2423,5 +2429,33 @@ private fun StatementAdjustmentRow(
                 else -> c.success
             }
         )
+    }
+}
+
+
+private val ROLE_KEYS = setOf("teamLeader", "deptManager", "deputyManager", "salesCollections")
+
+/** One line explaining a management role commission (the website shows the full breakdown). */
+@Composable
+private fun roleStatus(item: AdjustmentModel, isAr: Boolean): String {
+    val role = item.role ?: return tr("لا توجد بيانات بعد", "No data yet")
+    val sales = role.optDouble("sales", 0.0)
+    fun money(value: Double) = Format.compactCurrency(value, isAr)
+    return when (item.key) {
+        "teamLeader" -> {
+            val size = role.optInt("teamSize", 0)
+            if (size == 0) tr("لم يتم اختيار أعضاء الفريق في الإعدادات", "No team members chosen in settings")
+            else tr("$size في الفريق · مبيعات الفريق ${money(sales)}", "$size in the team · team sales ${money(sales)}")
+        }
+        "deptManager" -> {
+            val target = if (role.isNull("target")) null else role.optDouble("target")
+            when {
+                target == null || target <= 0 -> tr("لم يتم تحديد تارجت الإدارة", "No department target set")
+                role.optBoolean("targetMet") -> tr("مبيعات الإدارة ${money(sales)} حققت التارجت ${money(target)}", "Department sales ${money(sales)} reached the target ${money(target)}")
+                else -> tr("مبيعات الإدارة ${money(sales)} · المطلوب ${money(target)}", "Department sales ${money(sales)} · needs ${money(target)}")
+            }
+        }
+        "deputyManager" -> tr("${Format.number(role.optDouble("pct", 0.0))}% من مبيعات الإدارة ${money(sales)}", "${Format.number(role.optDouble("pct", 0.0))}% of department sales ${money(sales)}")
+        else -> tr("المبيعات ${money(sales)} · التحصيل ${money(role.optDouble("collections", 0.0))}", "Sales ${money(sales)} · collections ${money(role.optDouble("collections", 0.0))}")
     }
 }

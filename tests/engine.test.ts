@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculate, ladderBonus, lineCommissionBasis, nextLadderStep, productRuleFor, tierIndex, unitPricesAfterDiscount, type SaleLine } from "@/lib/commissions/engine";
+import { calculate, ladderBonus, roleCommission, lineCommissionBasis, nextLadderStep, productRuleFor, tierIndex, unitPricesAfterDiscount, type SaleLine } from "@/lib/commissions/engine";
 import { defaultSettings, settingsSchema } from "@/lib/commissions/schema";
 
 const settings = settingsSchema.parse({
@@ -497,5 +497,61 @@ describe("monthly sales ladder needs the total target", () => {
   });
   it("follows a minimum saved in settings", () => {
     expect(ladder(run(900_000, 85)).amount).toBe(1500);
+  });
+});
+
+describe("management role commissions", () => {
+  const roles = {
+    ...settings.rules.roles,
+    teamLeaderTiers: [
+      { from: 0, to: 500, rate: 0.5 },
+      { from: 500, to: 1000, rate: 1 },
+      { from: 1000, to: null, rate: 2 },
+    ],
+    deptManagerTarget: 1_000_000,
+    deptManagerFixed: 5000,
+    deptManagerOverPct: 1,
+    deputyPct: 0.25,
+    staffSalesTiers: [
+      { from: 0, to: 1_000_000, rate: 0.1 },
+      { from: 1_000_000, to: 2_000_000, rate: 0.2 },
+      { from: 2_000_000, to: null, rate: 0.3 },
+    ],
+    staffCollectionTiers: [
+      { from: 500_000, to: null, rate: 0.5 },
+    ],
+  };
+
+  it("Team Leader: each team line by its unit-price tier", () => {
+    const teamLines = [line({ qty: 100, amount: 40_000 }), line({ qty: 100, amount: 80_000 }), line({ qty: 10, amount: 15_000 })];
+    const result = roleCommission(roles, { role: "teamLeader", teamLines, teamSize: 2 });
+    // 400/m → 0.5 %, 800/m → 1 %, 1,500/m → 2 %
+    expect(result.amount).toBe(200 + 800 + 300);
+    expect(result.sales).toBe(135_000);
+    expect(result.tiers?.map((tier) => tier.sales)).toEqual([40_000, 80_000, 15_000]);
+  });
+  it("Department Manager: fixed amount at the target plus % of the excess", () => {
+    expect(roleCommission(roles, { role: "deptManager", departmentSales: 900_000 }).amount).toBe(0);
+    expect(roleCommission(roles, { role: "deptManager", departmentSales: 1_200_000 }).amount).toBe(5000 + 2000);
+    expect(roleCommission({ ...roles, deptManagerTarget: null }, { role: "deptManager", departmentSales: 9_000_000 }).amount).toBe(0);
+  });
+  it("Deputy: % of the department's sales", () => {
+    expect(roleCommission(roles, { role: "deputyManager", departmentSales: 2_000_000 }).amount).toBe(5000);
+  });
+  it("Sales & collections employee: the tier holding each total pays its % of it", () => {
+    const result = roleCommission(roles, { role: "salesCollections", departmentSales: 1_500_000, departmentCollections: 400_000 });
+    expect(result.salesTier).toEqual({ index: 1, rate: 0.2, commission: 3000 });
+    expect(result.collectionTier?.index).toBe(-1);
+    expect(result.amount).toBe(3000);
+    expect(roleCommission(roles, { role: "salesCollections", departmentSales: 2_500_000, departmentCollections: 600_000 }).amount).toBe(7500 + 3000);
+  });
+  it("adds to the person's total, not scaled by collections", () => {
+    const withRoles = settingsSchema.parse({ ...settings, rules: { ...settings.rules, roles } });
+    const result = calculate(withRoles, { totalTarget: null, slowTarget: null, digitalTarget: null }, { lines: [], collections: 0 }, {
+      monthClosed: true,
+      role: { role: "deputyManager", departmentSales: 2_000_000 },
+    });
+    expect(result.adjustments.find((item) => item.key === "deputyManager")?.amount).toBe(5000);
+    expect(result.total).toBe(5000);
   });
 });

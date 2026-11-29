@@ -1,10 +1,10 @@
 import "server-only";
 import type { AppUser } from "@/lib/auth/types";
 import { cached, currentMonth, daysBetween, MINUTE, monthBounds, today } from "@/lib/finance/core";
-import { calculate, isNsProductRule, lineCommissionBasis, productRuleFor, project, unitPricesAfterDiscount, type Regime, type RepResult, tierIndex } from "./engine";
+import { calculate, isNsProductRule, lineCommissionBasis, productRuleFor, project, unitPricesAfterDiscount, type Regime, type RepResult, type RoleInput, tierIndex } from "./engine";
 import { cleanRepName, matchRep, normalizeName } from "./names";
 import { autoMatchProducts, getCollections, getRepCandidates, getReceivables, getSalesLines, getUserNames, type OdooRep, type RepSaleLine } from "./odoo";
-import type { Category, CommissionSettings } from "./schema";
+import type { Category, CommissionSettings, Role } from "./schema";
 import { filterVisibleMonths } from "./month-visibility";
 import { listTargetMonths, loadSettings, readTargetSheet, type StoredSettings, type TargetSheet } from "./storage";
 import { loadAppSettings } from "@/lib/accounts/app-settings";
@@ -83,6 +83,12 @@ export type RepEntry = {
   slowTarget: number | null;
   digitalTarget: number | null;
   rangeTargets: (number | null)[];
+  /** Management role this month (saved in the month's settings); null = regular rep. */
+  role: Role | null;
+  /** Team Leader: names of the reps reporting to them. */
+  team: string[];
+  /** Added in settings (an employee with a role who is not in the month's target sheet). */
+  extra: boolean;
 };
 
 /** Targets always come from the month's Excel sheet; only the Odoo link is kept in saved settings. */
@@ -108,6 +114,29 @@ export function monthReps(stored: StoredSettings, sheet: TargetSheet, candidates
       slowTarget: row.slowTarget,
       digitalTarget: row.digitalTarget,
       rangeTargets: [0, 1, 2].map((index) => row.rangeTargets[index] ?? null),
+      role: own?.role ?? null,
+      team: own?.role === "teamLeader" ? (own.team ?? []) : [],
+      extra: false,
+    });
+  }
+  // Employees with a role who are not sales reps: kept in the saved settings, not in the sheet.
+  for (const own of stored.settings.reps) {
+    const norm = normalizeName(own.name);
+    if (!own.role || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push({
+      key: own.odooUserId ? String(own.odooUserId) : `n:${own.name}`,
+      name: own.name,
+      odooUserId: own.odooUserId,
+      odooName: own.odooUserId ? (candidates.find((rep) => rep.id === own.odooUserId)?.name ?? userNames.get(own.odooUserId) ?? null) : null,
+      linkedBy: own.odooUserId ? "manual" : null,
+      totalTarget: null,
+      slowTarget: null,
+      digitalTarget: null,
+      rangeTargets: [null, null, null],
+      role: own.role,
+      team: own.role === "teamLeader" ? own.team : [],
+      extra: true,
     });
   }
 
@@ -265,21 +294,39 @@ export async function getCommissionsView(user: AppUser, month: string, repKey: s
   const { settings } = setup.stored;
   const reps = visibleReps(user, setup.reps);
   const ids = [...new Set(reps.map((rep) => rep.odooUserId).filter((id): id is number => id != null))];
+  // Management roles earn on other reps' sales (their team, or the whole department), so their lines are
+  // needed too — even when the signed-in user may only see their own statement.
+  const allIds = [...new Set(setup.reps.map((rep) => rep.odooUserId).filter((id): id is number => id != null))];
+  const needsAll = reps.some((rep) => rep.role != null);
   const [lines, collections, receivables] = await Promise.all([
-    getSalesLines(month, ids),
-    getCollections(month, ids),
+    getSalesLines(month, needsAll ? allIds : ids),
+    getCollections(month, needsAll ? allIds : ids),
     // Debt is "today": only meaningful for the open month.
     clock.closed ? Promise.resolve([]) : getReceivables(ids),
   ]);
 
   const linesBy = Map.groupBy(lines, (line) => line.repId);
   const collectedBy = Map.groupBy(collections, (row) => row.repId);
+  const departmentSales = needsAll ? lines.reduce((sum, line) => sum + line.amount, 0) : 0;
+  const departmentCollections = needsAll ? collections.reduce((sum, row) => sum + row.amount, 0) : 0;
+  const repByName = new Map(setup.reps.map((rep) => [normalizeName(rep.name), rep]));
+  const roleInputFor = (rep: RepEntry): RoleInput | null => {
+    if (!rep.role) return null;
+    if (rep.role !== "teamLeader") return { role: rep.role, departmentSales, departmentCollections };
+    const memberIds = new Set<number>();
+    for (const name of rep.team) {
+      const member = repByName.get(normalizeName(name));
+      if (member?.odooUserId && member.odooUserId !== rep.odooUserId) memberIds.add(member.odooUserId);
+    }
+    return { role: "teamLeader", teamLines: [...memberIds].flatMap((id) => linesBy.get(id) ?? []), teamSize: memberIds.size };
+  };
   const summaries: RepSummary[] = reps.map((rep) => {
     const own = rep.odooUserId ? (linesBy.get(rep.odooUserId) ?? []) : [];
     const collected = (rep.odooUserId ? (collectedBy.get(rep.odooUserId) ?? []) : []).reduce((sum, row) => sum + row.amount, 0);
     const result = calculate(settings, rep, { lines: own, collections: collected }, {
       monthClosed: clock.closed,
       targetProgress: clock.elapsedDays / clock.monthDays,
+      role: roleInputFor(rep),
     });
     const projectedSales = project(result.sales, clock.elapsedDays, clock.monthDays);
     const left = result.totalTarget != null ? result.totalTarget - result.sales : null;
@@ -403,7 +450,7 @@ export async function getCommissionsView(user: AppUser, month: string, repKey: s
     inheritedFrom: setup.stored.inheritedFrom,
     sheetFound: setup.sheet.found,
     reps: summaries,
-    unlinked: reps.filter((rep) => rep.odooUserId == null).map((rep) => rep.name),
+    unlinked: reps.filter((rep) => rep.odooUserId == null && !rep.extra).map((rep) => rep.name),
     totals: {
       sales: summaries.reduce((total, rep) => total + rep.result.sales, 0),
       target: summaries.reduce((total, rep) => total + (rep.result.totalTarget ?? 0), 0),

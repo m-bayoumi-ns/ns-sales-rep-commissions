@@ -34,6 +34,7 @@ import { AndroidBottomNav, type AppSection } from "@/components/layout/android-b
 import { MonthBar } from "@/components/commissions/month-bar";
 import type { Locale } from "@/i18n/routing";
 import type { Adjustment } from "@/lib/commissions/engine";
+import { isRoleKey, RoleBreakdown } from "./role-commission";
 import type { Category, CommissionSettings } from "@/lib/commissions/schema";
 import type { MonthClock, RepDetail } from "@/lib/commissions/view";
 import { formatCompactCurrency, formatCurrency, formatMonth, formatNumber, formatPercent, formatRate } from "@/lib/format";
@@ -1012,7 +1013,7 @@ function StatementAdjustment({ item, rules, replaced }: { item: Adjustment; rule
   const t = useTranslations("cm.build");
   const locale = useLocale() as Locale;
   // Cash and collections bonuses, plus the slow-moving deduction, are independent of the commission regime.
-  const independent = item.key === "cash" || item.key === "collection" || item.key === "slowDeduction";
+  const independent = item.key === "cash" || item.key === "collection" || item.key === "slowDeduction" || isRoleKey(item.key);
   const earned = item.key === "collectionShare" ? item.applies : item.met && item.applies && (independent || !replaced);
   const Icon = earned ? (item.amount < 0 ? CircleMinusIcon : BadgeCheckIcon) : CircleDashedIcon;
   const label = {
@@ -1024,6 +1025,10 @@ function StatementAdjustment({ item, rules, replaced }: { item: Adjustment; rule
     collectionShare: t("collectionShare"),
     lowRate: "",
     oldTiers: "",
+    teamLeader: t("teamLeader"),
+    deptManager: t("deptManager"),
+    deputyManager: t("deputyManager"),
+    salesCollections: t("salesCollections"),
   }[item.key];
   const status =
     item.key === "salesLadder"
@@ -1044,7 +1049,11 @@ function StatementAdjustment({ item, rules, replaced }: { item: Adjustment; rule
       <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", earned && (item.amount < 0 ? "text-destructive" : "text-success"))} />
       <span className="flex min-w-0 flex-col">
         <span className={cn(earned && "font-medium text-foreground")}>{label}</span>
-        <span className="text-[11px]">{item.met && !item.applies && !replaced ? t("notUnderSystem") : status}</span>
+        {isRoleKey(item.key) ? (
+          <RoleBreakdown item={item} className="text-[11px]" />
+        ) : (
+          <span className="text-[11px]">{item.met && !item.applies && !replaced ? t("notUnderSystem") : status}</span>
+        )}
         {gate ? <span className={cn("text-[11px]", item.gate?.met ? "" : "text-warning")}>{gate}</span> : null}
       </span>
       <span aria-hidden className="mb-1 flex-1 self-end border-b border-dotted" />

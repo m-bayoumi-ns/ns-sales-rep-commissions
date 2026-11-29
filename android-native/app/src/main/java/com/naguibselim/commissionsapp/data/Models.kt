@@ -50,7 +50,10 @@ data class RepSettingModel(
     val totalTarget: Double?,
     val slowTarget: Double?,
     val digitalTarget: Double?,
-    val rangeTargets: List<Double?>
+    val rangeTargets: List<Double?>,
+    /** Management role this month (kept as is when saving from the app). */
+    val role: String? = null,
+    val team: List<String> = emptyList()
 )
 
 data class RulesModel(
@@ -72,7 +75,9 @@ data class RulesModel(
     val salesBonuses: List<BonusStepModel>,
     val statementDetails: Map<String, Boolean>,
     val rangeUnit: String, // "amount" | "qty"
-    val digitalUnit: String // "amount" | "qty"
+    val digitalUnit: String, // "amount" | "qty"
+    /** Role commission rules, kept as JSON so saving from the app never drops them. */
+    val rolesJson: String? = null
 )
 
 data class CommissionSettingsModel(
@@ -101,7 +106,9 @@ data class AdjustmentModel(
     val amount: Double,
     val current: Double?,
     val threshold: Double?,
-    val gate: GateInfo?
+    val gate: GateInfo?,
+    /** Management role commission details (teamLeader / deptManager / deputyManager / salesCollections). */
+    val role: JSONObject? = null
 )
 
 data class BucketResultModel(
@@ -500,7 +507,8 @@ object JsonParsers {
             salesBonuses = bonuses,
             statementDetails = statementDetails,
             rangeUnit = rulesObj.optString("rangeUnit", "amount"),
-            digitalUnit = catUnits.optString("digital", "amount")
+            digitalUnit = catUnits.optString("digital", "amount"),
+            rolesJson = rulesObj.optJSONObject("roles")?.toString()
         )
         val repsArr = obj.optJSONArray("reps") ?: JSONArray()
         val reps = (0 until repsArr.length()).map { i ->
@@ -515,7 +523,9 @@ object JsonParsers {
                 totalTarget = r.optDoubleNull("totalTarget"),
                 slowTarget = r.optDoubleNull("slowTarget"),
                 digitalTarget = r.optDoubleNull("digitalTarget"),
-                rangeTargets = rt
+                rangeTargets = rt,
+                role = r.optStringNull("role"),
+                team = r.optJSONArray("team")?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
             )
         }
         return CommissionSettingsModel(
@@ -608,6 +618,7 @@ object JsonParsers {
                 put("slow", "amount")
                 put("digital", r.digitalUnit)
             })
+            r.rolesJson?.let { put("roles", JSONObject(it)) }
         })
         val repsArr = JSONArray()
         s.reps.forEach { rep ->
@@ -620,6 +631,8 @@ object JsonParsers {
                 val rt = JSONArray()
                 rep.rangeTargets.forEach { rt.put(it ?: JSONObject.NULL) }
                 put("rangeTargets", rt)
+                put("role", rep.role ?: JSONObject.NULL)
+                put("team", JSONArray().apply { rep.team.forEach { put(it) } })
             })
         }
         obj.put("reps", repsArr)
@@ -664,6 +677,7 @@ object JsonParsers {
                 amount = a.optDouble("amount", 0.0),
                 current = a.optDoubleNull("current"),
                 threshold = a.optDoubleNull("threshold"),
+                role = a.optJSONObject("role"),
                 gate = gateObj?.let {
                     GateInfo(
                         required = it.optDouble("required", 100.0),

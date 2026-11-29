@@ -51,6 +51,10 @@ export const bonusStepSchema = z.object({
   amount: nonNeg,
 });
 
+/** Management roles that earn on other reps' sales (set per month in Settings → Sales reps). */
+export const ROLES = ["teamLeader", "deptManager", "deputyManager", "salesCollections"] as const;
+export type Role = (typeof ROLES)[number];
+
 export const repSettingSchema = z.object({
   /** Name as written in the "Sales Rep" column of the month's target sheet. */
   name: z.string().min(1).max(200),
@@ -61,7 +65,38 @@ export const repSettingSchema = z.object({
   digitalTarget: optNum,
   /** Target per price range, in range order (A, B, C); null = no target for that range. */
   rangeTargets: z.array(optNum).max(6).default([]),
+  /** Management role this month; null = a regular rep. Anything unknown (e.g. from an older app) = none. */
+  role: z.preprocess((value) => ((ROLES as readonly unknown[]).includes(value) ? value : null), z.enum(ROLES).nullable()).default(null),
+  /** Team Leader: names (as in the target sheet) of the reps reporting to them. */
+  team: z.array(z.string().min(1).max(200)).max(300).default([]),
 });
+
+const THREE_EMPTY_TIERS = [
+  { from: 0, to: null, rate: 0 },
+  { from: 0, to: null, rate: 0 },
+  { from: 0, to: null, rate: 0 },
+];
+
+/** Commissions of the management roles. */
+export const roleRulesSchema = z.object({
+  /** Team Leader: % of the team's sales by unit price (after discount); 3 price tiers [from, to). */
+  teamLeaderTiers: z.array(tierSchema).max(3).default(THREE_EMPTY_TIERS),
+  /** Department Manager: fixed amount once department sales reach the target… */
+  deptManagerTarget: optNum,
+  deptManagerFixed: nonNeg.default(0),
+  /** …plus this % of the sales above the target. */
+  deptManagerOverPct: pct.default(0),
+  /** Deputy Department Manager: % of the department's total sales. */
+  deputyPct: pct.default(0),
+  /**
+   * Sales & collections employee (need not be a sales rep): the tier whose [from, to) range holds the
+   * department's total sales pays its % of those sales; the same, separately, for total collections.
+   */
+  staffSalesTiers: z.array(tierSchema).max(3).default(THREE_EMPTY_TIERS),
+  staffCollectionTiers: z.array(tierSchema).max(3).default(THREE_EMPTY_TIERS),
+});
+export type RoleRules = z.infer<typeof roleRulesSchema>;
+export const DEFAULT_ROLE_RULES: RoleRules = roleRulesSchema.parse({});
 
 export const rulesSchema = z.object({
   /** Meets every target (total + each category with a target) → + this % of the commission. */
@@ -103,6 +138,8 @@ export const rulesSchema = z.object({
     .default({ A: true, B: true, C: true, ns: true, slow: true, digital: true }),
   /** How the price-range targets are measured: quantity (meters / units) or sales value (EGP). */
   rangeUnit: z.enum(TARGET_UNITS).default("amount"),
+  /** Team Leader / Department Manager / Deputy commissions. */
+  roles: roleRulesSchema.default(DEFAULT_ROLE_RULES),
   categoryUnits: z
     .object({ slow: z.enum(TARGET_UNITS).default("amount"), digital: z.enum(TARGET_UNITS).default("amount") })
     .default({ slow: "amount", digital: "amount" })

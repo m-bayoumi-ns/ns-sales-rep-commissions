@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
         slowTarget: rep.slowTarget,
         digitalTarget: rep.digitalTarget,
         rangeTargets: rep.rangeTargets,
+        role: rep.role,
+        team: rep.team,
       })),
     };
 

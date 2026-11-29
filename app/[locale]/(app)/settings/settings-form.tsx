@@ -10,7 +10,7 @@ import { rateChanges } from "@/lib/commissions/changes";
 import { matchRep, normalizeName } from "@/lib/commissions/names";
 import type { ProductSearchResult } from "@/lib/commissions/odoo";
 import type { CommissionNotification } from "@/lib/commissions/notifications";
-import { type CommissionSettings, type ProductRule, type RepSetting, type Rules } from "@/lib/commissions/schema";
+import { ROLES, type CommissionSettings, type ProductRule, type RepSetting, type Role, type RoleRules, type Rules, type Tier } from "@/lib/commissions/schema";
 import type { SheetProductCommission } from "@/lib/commissions/storage";
 import type { RepEntry } from "@/lib/commissions/view";
 import { formatDateTime, formatMonth, formatNumber } from "@/lib/format";
@@ -116,7 +116,7 @@ export function SettingsForm({ month, notifications, excelExportAccess, monthVis
     ...initial,
     month,
     // Targets come from Excel; saved settings provide only the Odoo link.
-    reps: monthReps.map((rep) => ({ name: rep.name, odooUserId: rep.odooUserId, totalTarget: rep.totalTarget, slowTarget: rep.slowTarget, digitalTarget: rep.digitalTarget, rangeTargets: rep.rangeTargets })),
+    reps: monthReps.map((rep) => ({ name: rep.name, odooUserId: rep.odooUserId, totalTarget: rep.totalTarget, slowTarget: rep.slowTarget, digitalTarget: rep.digitalTarget, rangeTargets: rep.rangeTargets, role: rep.role, team: rep.team })),
   }));
   const [dirty, setDirty] = useState(source !== "saved");
   const [status, setStatus] = useState<{ kind: "saved" | "error"; text: string } | null>(null);
@@ -506,6 +506,166 @@ function NotifyCard({ month, notify, setNotify, accounts, changes }: { month: st
       ) : null}
       <p className="text-xs text-muted-foreground">{t("hint")}</p>
     </Card>
+  );
+}
+
+// ---------------------------------------------------------------- roles
+function RolePicker({ rep, reps, extra, onChange }: { rep: RepSetting; reps: RepSetting[]; extra: boolean; onChange: (patch: Partial<RepSetting>) => void }) {
+  const t = useTranslations("settings.reps");
+  const others = reps.filter((other) => other.name !== rep.name);
+  const team = new Set(rep.team.map(normalizeName));
+  return (
+    <div className="flex min-w-48 flex-col gap-1.5">
+      <select
+        value={rep.role ?? ""}
+        onChange={(event) => {
+          const role = (event.target.value || null) as Role | null;
+          onChange({ role, team: role === "teamLeader" ? rep.team : [] });
+        }}
+        className={cn(inputClass, rep.role && "border-primary font-medium")}
+      >
+        {/* An employee who isn't in the sheet only exists here through a role. */}
+        {extra ? null : <option value="">{t("roleNone")}</option>}
+        {ROLES.map((role) => (
+          <option key={role} value={role}>
+            {t(`role_${role}`)}
+          </option>
+        ))}
+      </select>
+      {rep.role === "teamLeader" ? (
+        <details className="rounded-md border text-xs">
+          <summary className="cursor-pointer px-2 py-1.5 font-medium">{t("teamChoose", { count: rep.team.length })}</summary>
+          <div className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t p-2">
+            {others.map((other) => {
+              const checked = team.has(normalizeName(other.name));
+              return (
+                <label key={other.name} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--primary)]"
+                    checked={checked}
+                    onChange={(event) =>
+                      onChange({ team: event.target.checked ? [...rep.team, other.name] : rep.team.filter((name) => normalizeName(name) !== normalizeName(other.name)) })
+                    }
+                  />
+                  <bdi>{other.name}</bdi>
+                </label>
+              );
+            })}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function AddPerson({ onAdd }: { onAdd: (name: string) => void }) {
+  const t = useTranslations("settings.reps");
+  const [name, setName] = useState("");
+  const add = () => {
+    const clean = name.trim().replace(/\s+/g, " ").slice(0, 200);
+    if (!clean) return;
+    onAdd(clean);
+    setName("");
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium">{t("addPerson")}</span>
+      <div className="flex max-w-md gap-2">
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+          placeholder={t("addPersonPlaceholder")}
+          className={inputClass}
+        />
+        <Button type="button" variant="outline" onClick={add} disabled={!name.trim()}>
+          <PlusIcon aria-hidden />
+          {t("add")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TierRows({ tiers, onChange, fromLabel, unit }: { tiers: Tier[]; onChange: (tiers: Tier[]) => void; fromLabel: string; unit: string }) {
+  const t = useTranslations("settings.reps");
+  const rows = [0, 1, 2].map((index) => tiers[index] ?? { from: 0, to: null, rate: 0 });
+  const set = (index: number, patch: Partial<Tier>) => onChange(rows.map((tier, i) => (i === index ? { ...tier, ...patch } : tier)));
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.map((tier, index) => (
+        <div key={index} className="grid grid-cols-[auto_1fr_1fr_1fr] items-end gap-2">
+          <span className="pb-2 text-xs font-semibold text-muted-foreground">{t("tierLabel", { n: index + 1 })}</span>
+          <Field label={fromLabel}>
+            <NumberInput label={fromLabel} value={tier.from} onChange={(value) => set(index, { from: value ?? 0 })} suffix={unit} />
+          </Field>
+          <Field label={t("priceTo")}>
+            <NumberInput label={t("priceTo")} value={tier.to} onChange={(value) => set(index, { to: value })} placeholder={t("noLimit")} suffix={unit} />
+          </Field>
+          <Field label={t("tierRate")}>
+            <NumberInput label={t("tierRate")} value={tier.rate} onChange={(value) => set(index, { rate: value ?? 0 })} suffix="%" />
+          </Field>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RoleRulesEditor({ roles, onChange }: { roles: RoleRules; onChange: (patch: Partial<RoleRules>) => void }) {
+  const t = useTranslations("settings.reps");
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-semibold">{t("rolesTitle")}</legend>
+      <p className="text-xs text-muted-foreground">{t("rolesHint")}</p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-2 rounded-md bg-muted/40 p-3">
+          <h4 className="text-sm font-semibold">{t("teamTiersTitle")}</h4>
+          <p className="text-[11px] text-muted-foreground">{t("teamTiersHint")}</p>
+          <TierRows tiers={roles.teamLeaderTiers} onChange={(teamLeaderTiers) => onChange({ teamLeaderTiers })} fromLabel={t("priceFrom")} unit={t("egp")} />
+        </section>
+        <section className="flex flex-col gap-2 rounded-md bg-muted/40 p-3">
+          <h4 className="text-sm font-semibold">{t("deptTitle")}</h4>
+          <p className="text-[11px] text-muted-foreground">{t("deptHint")}</p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Field label={t("deptTarget")}>
+              <NumberInput label={t("deptTarget")} value={roles.deptManagerTarget} onChange={(value) => onChange({ deptManagerTarget: value })} placeholder="—" suffix={t("egp")} />
+            </Field>
+            <Field label={t("deptFixed")}>
+              <NumberInput label={t("deptFixed")} value={roles.deptManagerFixed} onChange={(value) => onChange({ deptManagerFixed: value ?? 0 })} suffix={t("egp")} />
+            </Field>
+            <Field label={t("deptOverPct")}>
+              <NumberInput label={t("deptOverPct")} value={roles.deptManagerOverPct} onChange={(value) => onChange({ deptManagerOverPct: value ?? 0 })} suffix="%" />
+            </Field>
+          </div>
+          <h4 className="mt-3 text-sm font-semibold">{t("deputyTitle")}</h4>
+          <div className="max-w-56">
+            <Field label={t("deputyPct")}>
+              <NumberInput label={t("deputyPct")} value={roles.deputyPct} onChange={(value) => onChange({ deputyPct: value ?? 0 })} suffix="%" />
+            </Field>
+          </div>
+        </section>
+        <section className="flex flex-col gap-3 rounded-md bg-muted/40 p-3 lg:col-span-2">
+          <h4 className="text-sm font-semibold">{t("staffTitle")}</h4>
+          <p className="text-[11px] text-muted-foreground">{t("staffHint")}</p>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold">{t("staffSales")}</span>
+              <TierRows tiers={roles.staffSalesTiers} onChange={(staffSalesTiers) => onChange({ staffSalesTiers })} fromLabel={t("amountFrom")} unit={t("egp")} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold">{t("staffCollections")}</span>
+              <TierRows tiers={roles.staffCollectionTiers} onChange={(staffCollectionTiers) => onChange({ staffCollectionTiers })} fromLabel={t("amountFrom")} unit={t("egp")} />
+            </div>
+          </div>
+        </section>
+      </div>
+    </fieldset>
   );
 }
 
@@ -1000,6 +1160,10 @@ function RepsCard({
   const units = settings.rules.categoryUnits;
   const sheetRangeColumns = sheet.columns.ranges ?? [];
   const setRep = (index: number, patch: Partial<RepSetting>) => update((current) => ({ ...current, reps: current.reps.map((rep, i) => (i === index ? { ...rep, ...patch } : rep)) }));
+  const removeRep = (index: number) => update((current) => ({ ...current, reps: current.reps.filter((_, i) => i !== index) }));
+  // Sheet reps vs employees added here with a role (not in the month's target sheet).
+  const sheetNames = useMemo(() => new Set(monthReps.filter((rep) => !rep.extra).map((rep) => normalizeName(rep.name))), [monthReps]);
+  const isExtra = (rep: RepSetting) => !sheetNames.has(normalizeName(rep.name));
   const autoOf = useMemo(() => new Map(monthReps.map((rep) => [rep.name, matchRep(rep.name, candidates)?.id ?? null])), [monthReps, candidates]);
   const total = settings.reps.reduce((sum, rep) => sum + (rep.totalTarget ?? 0), 0);
   const slowTotal = settings.reps.reduce((sum, rep) => sum + (rep.slowTarget ?? 0), 0);
@@ -1038,11 +1202,12 @@ function RepsCard({
       </label>
       {settings.reps.length ? (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[1320px] text-sm">
+          <table className="w-full min-w-[1520px] text-sm">
             <thead>
               <tr className="fin-head text-xs">
                 <th className="px-3 py-2 text-start font-semibold">{t("rep")}</th>
                 <th className="px-3 py-2 text-start font-semibold">{t("odoo")}</th>
+                <th className="px-3 py-2 text-start font-semibold">{t("role")}</th>
                 <th className="px-3 py-2 text-start font-semibold">{t("total")} ({t("egp")})</th>
                 {ranges.map((range) => (
                   <th key={range.key} className="px-3 py-2 text-start font-semibold">
@@ -1060,12 +1225,20 @@ function RepsCard({
                   <tr key={rep.name} className="border-t align-top">
                     <td className="px-3 py-2 font-medium">
                       <bdi>{rep.name}</bdi>
+                      {isExtra(rep) ? (
+                        <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+                          {t("extra")}
+                          <button type="button" onClick={() => removeRep(index)} className="text-destructive hover:underline">
+                            {t("removePerson")}
+                          </button>
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2">
                       <select
                         value={rep.odooUserId ?? ""}
                         onChange={(event) => setRep(index, { odooUserId: event.target.value ? Number(event.target.value) : null })}
-                        className={cn(inputClass, !rep.odooUserId && "border-destructive")}
+                        className={cn(inputClass, !rep.odooUserId && !isExtra(rep) && "border-destructive")}
                       >
                         <option value="">{t("notLinked")}</option>
                         {rep.odooUserId && !candidates.some((user) => user.id === rep.odooUserId) ? <option value={rep.odooUserId}>#{rep.odooUserId}</option> : null}
@@ -1077,6 +1250,9 @@ function RepsCard({
                         ))}
                       </select>
                       {rep.odooUserId && rep.odooUserId === auto ? <span className="mt-1 block text-[11px] text-muted-foreground">{t("autoMatched")}</span> : null}
+                    </td>
+                    <td className="px-3 py-2">
+                      <RolePicker rep={rep} reps={settings.reps} extra={isExtra(rep)} onChange={(patch) => setRep(index, patch)} />
                     </td>
                     <td className="px-3 py-2">
                       <NumberInput label={t("total")} value={rep.totalTarget} onChange={() => {}} placeholder="—" readOnly />
@@ -1098,7 +1274,7 @@ function RepsCard({
             </tbody>
             <tfoot>
               <tr className="border-t bg-muted/50 font-semibold">
-                <td className="px-3 py-2" colSpan={2}>
+                <td className="px-3 py-2" colSpan={3}>
                   {t("count", { count: settings.reps.length })}
                 </td>
                 <td dir="ltr" className="px-3 py-2 text-start tabular-nums">
@@ -1123,6 +1299,16 @@ function RepsCard({
         <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">{t("empty")}</p>
       )}
       <p className="text-xs text-muted-foreground">{t("hint")}</p>
+      <AddPerson
+        onAdd={(name) =>
+          update((current) =>
+            current.reps.some((rep) => normalizeName(rep.name) === normalizeName(name))
+              ? current
+              : { ...current, reps: [...current.reps, { name, odooUserId: null, totalTarget: null, slowTarget: null, digitalTarget: null, rangeTargets: [], role: "salesCollections", team: [] }] },
+          )
+        }
+      />
+      <RoleRulesEditor roles={settings.rules.roles} onChange={(patch) => update((current) => ({ ...current, rules: { ...current.rules, roles: { ...current.rules.roles, ...patch } } }))} />
     </Card>
   );
 }
