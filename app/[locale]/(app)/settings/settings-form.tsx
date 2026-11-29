@@ -55,6 +55,8 @@ const toNum = (value: string): number | null => {
 /** Number field that keeps what is typed (commas allowed) and reports a number or null. */
 function NumberInput({ value, onChange, label, placeholder, suffix, className, readOnly = false }: { value: number | null; onChange: (value: number | null) => void; label: string; placeholder?: string; suffix?: string; className?: string; readOnly?: boolean }) {
   const [text, setText] = useState(value == null ? "" : String(value));
+  // Arabic: the number sits on the right and the unit (ج.م / %) on the left, never on top of each other.
+  const rtl = useLocale() === "ar";
   // The value changed from outside (not by typing here): show it.
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -76,7 +78,7 @@ function NumberInput({ value, onChange, label, placeholder, suffix, className, r
           onChange(toNum(event.target.value));
         }}
         onBlur={() => { if (!readOnly) setText(value == null ? "" : formatNumber(value) === "—" ? "" : String(value)); }}
-        className={cn(inputClass, suffix && "pe-9", readOnly && "cursor-default bg-muted/40")}
+        className={cn(inputClass, rtl && "text-right", suffix && (rtl ? "pl-10" : "pr-10"), readOnly && "cursor-default bg-muted/40")}
       />
       {suffix ? <span className="pointer-events-none absolute end-2.5 text-xs text-muted-foreground">{suffix}</span> : null}
     </label>
