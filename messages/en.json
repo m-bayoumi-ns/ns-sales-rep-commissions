@@ -379,7 +379,7 @@
     },
     "picker": {
       "label": "Seller",
-      "all": "All sellers — team summary ({count})",
+      "all": "All Team — team summary ({count})",
       "sellers": "Sellers",
       "notLinked": "not linked"
     }
@@ -652,7 +652,7 @@
     }
   },
   "app2": {
-    "team": "All sellers",
+    "team": "All Team",
     "closed": "Month closed",
     "day": "Day {day} of {days}",
     "earnedNow": "Your commission so far",
