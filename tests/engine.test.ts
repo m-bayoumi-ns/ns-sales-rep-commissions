@@ -478,3 +478,24 @@ describe("cash and collections bonus minimum achievement", () => {
     expect(bonus(result, "collection").amount).toBe(0);
   });
 });
+
+describe("monthly sales ladder needs the total target", () => {
+  const ladderSettings = (min: number | null) =>
+    settingsSchema.parse({ ...settings, rules: { ...settings.rules, salesBonuses: [{ from: 0, to: null, amount: 1500 }], salesLadderMinAchievementPct: min } });
+  const targets = { totalTarget: 1_000_000, slowTarget: null, digitalTarget: null };
+  const ladder = (result: ReturnType<typeof calculate>) => result.adjustments.find((item) => item.key === "salesLadder")!;
+  const run = (amount: number, min: number | null) =>
+    calculate(ladderSettings(min), targets, { lines: [line({ qty: 1000, amount, cashAmount: amount })], collections: 0 }, { monthClosed: true });
+
+  it("not paid below 100% of the total target", () => {
+    const result = run(900_000, null);
+    expect(ladder(result).amount).toBe(0);
+    expect(ladder(result).gate).toMatchObject({ required: 100, met: false, preset: false });
+  });
+  it("paid once the total target is achieved", () => {
+    expect(ladder(run(1_000_000, null)).amount).toBe(1500);
+  });
+  it("follows a minimum saved in settings", () => {
+    expect(ladder(run(900_000, 85)).amount).toBe(1500);
+  });
+});

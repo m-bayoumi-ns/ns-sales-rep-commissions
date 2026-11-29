@@ -503,6 +503,7 @@
       "unitAmount": "Sales value (EGP)",
       "ladderTitle": "Monthly sales bonuses",
       "ladderHint": "The highest step whose range holds the rep's monthly sales is paid (only one).",
+      "ladderCondition": "The bonus is paid only when 100% of the total target is achieved.",
       "ladderFrom": "Sales from",
       "ladderTo": "Up to",
       "noLimit": "No limit",

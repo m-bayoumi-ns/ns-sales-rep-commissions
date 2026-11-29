@@ -63,6 +63,7 @@ data class RulesModel(
     val collectionPct: Double,
     val collectionBonus: Double,
     val collectionMinAchievementPct: Double?,
+    val salesLadderMinAchievementPct: Double? = null,
     val lowAchievementPct: Double,
     val lowRate: Double,
     val oldSystemUntilPct: Double,
@@ -490,6 +491,7 @@ object JsonParsers {
             collectionPct = rulesObj.optDouble("collectionPct", 120.0),
             collectionBonus = rulesObj.optDouble("collectionBonus", 2000.0),
             collectionMinAchievementPct = rulesObj.optDoubleNull("collectionMinAchievementPct"),
+            salesLadderMinAchievementPct = rulesObj.optDoubleNull("salesLadderMinAchievementPct"),
             lowAchievementPct = rulesObj.optDouble("lowAchievementPct", 50.0),
             lowRate = rulesObj.optDouble("lowRate", 0.1),
             oldSystemUntilPct = rulesObj.optDouble("oldSystemUntilPct", 70.0),
@@ -570,6 +572,7 @@ object JsonParsers {
             put("collectionPct", r.collectionPct)
             put("collectionBonus", r.collectionBonus)
             put("collectionMinAchievementPct", r.collectionMinAchievementPct ?: JSONObject.NULL)
+            put("salesLadderMinAchievementPct", r.salesLadderMinAchievementPct ?: JSONObject.NULL)
             put("lowAchievementPct", r.lowAchievementPct)
             put("lowRate", r.lowRate)
             put("oldSystemUntilPct", r.oldSystemUntilPct)

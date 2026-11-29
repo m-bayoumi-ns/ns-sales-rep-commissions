@@ -482,6 +482,20 @@ fun AdminSettingsScreen(
                             fontWeight = FontWeight.Bold,
                             color = c.foreground
                         )
+                        Text(
+                            text = tr("لصرف المكافأة شرط تحقيق 100% من التارجت الإجمالي.", "The bonus is paid only when 100% of the total target is achieved."),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.warning
+                        )
+                        DecimalInputField(
+                            label = tr("يُصرف فقط من تحقيق تارجت %", "Only from target achievement of %"),
+                            value = r.salesLadderMinAchievementPct,
+                            suffix = "%",
+                            placeholder = tr("100 (تحقيق التارجت)", "100 (target met)"),
+                            allowNull = true,
+                            onChange = { v -> draft = currentDraft.copy(rules = r.copy(salesLadderMinAchievementPct = v)) }
+                        )
                         r.salesBonuses.forEachIndexed { idx, step ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

@@ -355,8 +355,18 @@ export function calculate(settings: CommissionSettings, targets: RepTargets, dat
     current: collectionRatio,
     threshold: rules.collectionPct,
   });
+  // Monthly sales ladder: paid only once the total target is achieved (100 %, or the minimum set in settings).
   const ladder = ladderBonus(rules.salesBonuses, sales);
-  add({ key: "salesLadder", met: ladder > 0, applies: fullRules, value: ladder, current: sales, threshold: nextLadderStep(rules.salesBonuses, sales) });
+  const ladderGate = gateFor(rules.salesLadderMinAchievementPct ?? null);
+  add({
+    key: "salesLadder",
+    met: ladder > 0 && ladderGate.met,
+    applies: true,
+    gate: ladderGate,
+    value: ladder,
+    current: sales,
+    threshold: nextLadderStep(rules.salesBonuses, sales),
+  });
 
   let commissionComponent: number;
   if (regime === "low") {

@@ -79,6 +79,8 @@ export const rulesSchema = z.object({
   collectionBonus: nonNeg.default(2000),
   /** Target achievement (%) needed before the collections bonus is paid; empty = the target must be met (100 %). */
   collectionMinAchievementPct: optNum,
+  /** Total-target achievement (%) needed before the monthly sales ladder bonus is paid; empty = 100 % (target met). */
+  salesLadderMinAchievementPct: optNum,
   /** Total achievement below this % → commission = lowRate % of total sales only. */
   lowAchievementPct: pct.default(50),
   lowRate: pct.default(0.1),

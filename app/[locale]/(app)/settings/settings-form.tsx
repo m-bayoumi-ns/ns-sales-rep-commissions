@@ -947,6 +947,12 @@ function RulesCard({ rules, setRule }: { rules: Rules; setRule: <K extends keyof
       <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
         <legend className="px-1 text-sm font-semibold">{t("ladderTitle")}</legend>
         <p className="text-xs text-muted-foreground">{t("ladderHint")}</p>
+        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium">{t("ladderCondition")}</p>
+        <div className="max-w-xs">
+          <Field label={t("minAchievement")} hint={t("minAchievementHint")}>
+            <NumberInput label={t("minAchievement")} value={rules.salesLadderMinAchievementPct ?? null} onChange={(value) => setRule("salesLadderMinAchievementPct", value)} placeholder={t("minAchievementEmpty")} suffix="%" />
+          </Field>
+        </div>
         <div className="flex flex-col gap-2">
           {steps.map((step, index) => (
             <div key={index} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
