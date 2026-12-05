@@ -137,7 +137,7 @@ export async function sendCommissionMessage(raw: unknown): Promise<SendCommissio
   return { ok: true, notified };
 }
 
-/** Saves one month's commission settings as JSON in Supabase Storage (administrators only). */
+/** Saves one month's commission settings as JSON on the data server (administrators only). */
 export async function saveCommissionSettings(raw: unknown, notifyRaw?: unknown): Promise<SaveResult> {
   const user = await requireUser();
   if (!isAdmin(user)) return { ok: false, reason: "forbidden" };

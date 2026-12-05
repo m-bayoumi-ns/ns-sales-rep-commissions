@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Commission settings of one month, stored as one JSON file per month in Supabase Storage
+ * Commission settings of one month, stored as one JSON file per month on the data server
  * (bucket naguib-selim-db, folder ns-sales-rep-commissions/settings_YYYY_MM.json).
  * Shared by the server (calculation, storage) and the browser (settings form).
  */

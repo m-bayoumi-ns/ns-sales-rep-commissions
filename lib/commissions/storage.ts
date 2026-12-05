@@ -5,16 +5,15 @@ import path from "node:path";
 import ExcelJS from "exceljs";
 import { isDemoMode } from "@/lib/dev";
 import { cached, MINUTE, prevMonth } from "@/lib/finance/core";
-import { createSupabaseAdminClient } from "@/lib/supabase/server";
+import { listFiles as listServerFiles, readFile as readServerFile, removeFiles, writeFile as writeServerFile } from "@/lib/data/data-store";
 import { type Category, type CommissionSettings, defaultSettings, settingsSchema } from "./schema";
 
 /**
- * Supabase Storage (same project as ns-home), bucket "naguib-selim-db":
+ * Files on the data server (lib/data/data-store.ts):
  *   ns-sales-rep-commissions/settings_YYYY_MM.json   commission settings, one file per month (read / written here)
  *   Wholesales_Target/target_YYYY_MM.xlsx            the month's targets and "Product commission" sheet (read only)
  * In local demo mode (lib/dev.ts) the same paths are read from / written to the ".data" folder instead.
  */
-export const BUCKET = process.env.COMMISSIONS_BUCKET || "naguib-selim-db";
 const SETTINGS_FOLDER = process.env.COMMISSIONS_FOLDER || "ns-sales-rep-commissions";
 const TARGET_FOLDER = process.env.COMMISSIONS_TARGET_FOLDER || "Wholesales_Target";
 
@@ -32,14 +31,9 @@ async function download(objectPath: string): Promise<Buffer | null> {
       return null;
     }
   }
-  const { data, error } = await createSupabaseAdminClient().storage.from(BUCKET).download(objectPath);
-  if (error || !data) {
-    // A missing file is normal (month not set up yet); anything else is logged.
-    const status = (error as { status?: number; statusCode?: string } | null)?.statusCode ?? (error as { status?: number } | null)?.status;
-    if (error && String(status) !== "404" && !/not.?found/i.test(error.message)) console.error(`[storage] ${objectPath}:`, error.message);
-    return null;
-  }
-  return Buffer.from(await data.arrayBuffer());
+  // A missing file is normal (month not set up yet).
+  const bytes = await readServerFile(objectPath);
+  return bytes ? Buffer.from(bytes) : null;
 }
 
 async function upload(objectPath: string, body: string) {
@@ -49,10 +43,7 @@ async function upload(objectPath: string, body: string) {
     await fs.writeFile(file, body, "utf8");
     return;
   }
-  const { error } = await createSupabaseAdminClient()
-    .storage.from(BUCKET)
-    .upload(objectPath, new Blob([body], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
-  if (error) throw new Error(`Upload failed: ${error.message}`);
+  await writeServerFile(objectPath, body, "application/json");
 }
 
 /** Names of the files directly inside a folder (empty when the folder does not exist). */
@@ -64,12 +55,8 @@ export async function listFiles(folder: string): Promise<string[]> {
       return [];
     }
   }
-  const { data, error } = await createSupabaseAdminClient().storage.from(BUCKET).list(folder, { limit: 100 });
-  if (error) {
-    console.error(`[storage] list ${folder}:`, error.message);
-    return [];
-  }
-  return (data ?? []).filter((item) => item.id != null && item.name !== ".emptyFolderPlaceholder").map((item) => item.name);
+  const prefix = `${folder.replace(/\/$/, "")}/`;
+  return (await listServerFiles(prefix)).map((f) => f.key.slice(prefix.length)).filter((name) => name && !name.includes("/"));
 }
 
 export async function listTargetMonths(): Promise<string[]> {
@@ -89,12 +76,9 @@ export async function listFolders(folder: string): Promise<string[]> {
       return [];
     }
   }
-  const { data, error } = await createSupabaseAdminClient().storage.from(BUCKET).list(folder, { limit: 1000 });
-  if (error) {
-    console.error(`[storage] list ${folder}:`, error.message);
-    return [];
-  }
-  return (data ?? []).filter((item) => item.id == null).map((item) => item.name);
+  const prefix = `${folder.replace(/\/$/, "")}/`;
+  const names = (await listServerFiles(prefix)).map((f) => f.key.slice(prefix.length)).filter((name) => name.includes("/"));
+  return [...new Set(names.map((name) => name.slice(0, name.indexOf("/"))))];
 }
 
 /** Deletes a file (no error when it is already gone). */
@@ -103,11 +87,10 @@ export async function removeFile(objectPath: string) {
     await fs.rm(path.join(LOCAL_ROOT, objectPath), { force: true });
     return;
   }
-  const { error } = await createSupabaseAdminClient().storage.from(BUCKET).remove([objectPath]);
-  if (error) console.error(`[storage] remove ${objectPath}:`, error.message);
+  await removeFiles([objectPath]);
 }
 
-/** Small JSON files in the same bucket (app settings, notifications). null when missing or unreadable. */
+/** Small JSON files on the data server (app settings, notifications). null when missing or unreadable. */
 export async function readJson<T>(objectPath: string): Promise<T | null> {
   const buffer = await download(objectPath);
   if (!buffer) return null;

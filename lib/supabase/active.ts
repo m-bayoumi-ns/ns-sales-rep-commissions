@@ -7,7 +7,7 @@
  * down never blocks it). NS_SUPABASE_ACTIVE=1|2 forces a project.
  *
  * Project 1 uses the usual variables; project 2 the same names with "_2"
- * (NEXT_PUBLIC_SUPABASE_URL_2, SUPABASE_SERVICE_ROLE_KEY_2, SUPABASE_S3_ENDPOINT_2 …).
+ * (NEXT_PUBLIC_SUPABASE_URL_2, SUPABASE_SERVICE_ROLE_KEY_2 …).
  * Without the _2 variables the site simply stays on project 1, as before.
  *
  * The answer is kept in globalThis for the whole server process (proxy, pages, actions)
@@ -23,11 +23,6 @@ const PROJECT_KEYS = [
   "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "SUPABASE_S3_ACCESS_KEY_ID", "S3_ACCESS_KEY",
-  "SUPABASE_S3_SECRET_ACCESS_KEY", "S3_SECRET_KEY",
-  "SUPABASE_S3_ENDPOINT", "S3_ENDPOINT",
-  "SUPABASE_S3_REGION", "S3_REGION",
-  "SUPABASE_STORAGE_BUCKET", "BUCKET_NAME",
   "SUPABASE_DB_URL", "DATABASE_URL",
 ] as const;
 

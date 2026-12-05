@@ -5,7 +5,7 @@ import type { RateChange } from "./changes";
 import { readJson, writeJson } from "./storage";
 
 /**
- * Rate-change notifications, kept in Supabase Storage (ns-sales-rep-commissions/notifications.json).
+ * Rate-change notifications, kept on the data server (ns-sales-rep-commissions/notifications.json).
  * Delivery is real time: after saving, the server sends an empty "ping" on the Supabase Realtime channel
  * below; every open page that hears it fetches its own notifications (the ping carries no data, so nothing
  * leaks to other listeners). Pages also check every 30 seconds in case Realtime is unavailable.
