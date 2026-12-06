@@ -4,8 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { after, connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
-import { LoadingStatus } from "@/components/common/loading-status";
+import { LoadingBoundary, LoadingStatus } from "@/components/common/loading-status";
 import { MonthBar } from "@/components/commissions/month-bar";
 import { RepApp } from "@/components/commissions/rep-app";
 import type { AppSection } from "@/components/layout/android-bottom-nav";
@@ -39,9 +38,9 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 export default function CommissionsRoute({ searchParams }: PageProps<"/[locale]/commissions">) {
   return (
     <div className="flex flex-col gap-5">
-      <Suspense fallback={<Loading />}>
+      <LoadingBoundary fallback={<Loading />}>
         <Commissions searchParams={searchParams} />
-      </Suspense>
+      </LoadingBoundary>
     </div>
   );
 }
