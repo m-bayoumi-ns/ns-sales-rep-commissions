@@ -9,29 +9,34 @@ import { cn } from "@/lib/utils";
 const STEP_MS = 1600;
 /** The loading card stays at least this long, even when the data comes back sooner. */
 const MIN_MS = 2000;
-
-/** When the current loading started (browser only), so the steps keep going when the card is swapped and the minimum counts from the first frame. */
-let startedAt = 0;
-const markStart = () => {
-  if (typeof window !== "undefined" && !startedAt) startedAt = Date.now();
-  return startedAt;
-};
-const stepAt = (count: number) =>
-  startedAt
-    ? Math.min(Math.floor((Date.now() - startedAt) / STEP_MS), count - 1)
-    : 0;
+/** Once the data is in, each remaining step is ticked this fast, then all ticks stay for DONE_MS before the page shows. */
+const FINISH_STEP_MS = 350;
+const DONE_MS = 500;
 
 /**
- * Suspense boundary whose loading card shows for at least MIN_MS: quick data waits out the two seconds,
- * slow data keeps the card until it arrives.
+ * The current loading (browser only), shared by every card instance so the steps carry on when the card is swapped:
+ * when it started, how many steps it has, and when the data arrived (0 while still waiting).
  */
-export function LoadingBoundary({
-  fallback,
-  children,
-}: {
-  fallback: React.ReactNode;
-  children: React.ReactNode;
-}) {
+const clock = { startedAt: 0, count: 0, finishAt: 0 };
+const markStart = (count?: number) => {
+  if (typeof window !== "undefined" && !clock.startedAt) clock.startedAt = Date.now();
+  if (count) clock.count = count;
+  return clock.startedAt;
+};
+/** Step reached while waiting: one every STEP_MS, holding on the last one until the data arrives. */
+const runningStep = (at: number, count: number) => Math.max(0, Math.min(Math.floor((at - clock.startedAt) / STEP_MS), count - 1));
+/** Current step; equals count once every step is ticked. */
+const stepAt = (count: number) => {
+  if (!clock.startedAt) return 0;
+  if (!clock.finishAt) return runningStep(Date.now(), count);
+  return Math.min(runningStep(clock.finishAt, count) + 1 + Math.floor((Date.now() - clock.finishAt) / FINISH_STEP_MS), count);
+};
+
+/**
+ * Suspense boundary whose loading card stays at least MIN_MS and, once the data is in, ticks every
+ * remaining step before it gives way to the page. Slow data keeps the card until it arrives.
+ */
+export function LoadingBoundary({ fallback, children }: { fallback: React.ReactNode; children: React.ReactNode }) {
   return (
     <Suspense fallback={fallback}>
       <MinimumHold fallback={fallback}>{children}</MinimumHold>
@@ -39,21 +44,33 @@ export function LoadingBoundary({
   );
 }
 
-function MinimumHold({
-  fallback,
-  children,
-}: {
-  fallback: React.ReactNode;
-  children: React.ReactNode;
-}) {
+function MinimumHold({ fallback, children }: { fallback: React.ReactNode; children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const left = Math.max(0, MIN_MS - (Date.now() - markStart()));
-    const id = window.setTimeout(() => {
-      startedAt = 0;
-      setReady(true);
-    }, left);
-    return () => window.clearTimeout(id);
+    let finishTimer = 0;
+    const waitTimer = window.setTimeout(
+      () => {
+        // Data is in: tick the remaining steps quickly, keep the ticks briefly, then show the page.
+        const now = Date.now();
+        const count = clock.count;
+        clock.finishAt = now;
+        const remaining = count > 1 ? count - 1 - runningStep(now, count) : 0;
+        finishTimer = window.setTimeout(
+          () => {
+            clock.startedAt = 0;
+            clock.finishAt = 0;
+            clock.count = 0;
+            setReady(true);
+          },
+          count > 1 ? remaining * FINISH_STEP_MS + DONE_MS : 0,
+        );
+      },
+      Math.max(0, MIN_MS - (Date.now() - markStart())),
+    );
+    return () => {
+      window.clearTimeout(waitTimer);
+      window.clearTimeout(finishTimer);
+    };
   }, []);
   return ready ? children : fallback;
 }
@@ -74,9 +91,9 @@ export function LoadingStatus({
   const [step, setStep] = useState(0);
 
   useEffect(() => {
-    markStart();
+    markStart(steps.length);
     if (steps.length < 2) return;
-    // Steps follow the time since loading started (so they carry on when the card is swapped) and stop on the last one.
+    // Steps follow the shared clock, so they carry on when the card is swapped and finish once the data is in.
     const id = window.setInterval(() => setStep(stepAt(steps.length)), 250);
     return () => window.clearInterval(id);
   }, [steps.length]);
@@ -126,7 +143,7 @@ export function LoadingStatus({
           key={step}
           className="animate-in text-sm text-muted-foreground duration-300 fade-in-0 slide-in-from-bottom-1"
         >
-          {steps[step]}
+          {steps[Math.min(step, steps.length - 1)]}
         </p>
       </div>
 
