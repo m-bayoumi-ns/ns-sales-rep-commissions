@@ -537,6 +537,13 @@
     "reps": {
       "role_salesCollections": "موظف مبيعات وتحصيل",
       "increaseTitle": "زيادة التارجت على البياعين",
+      "downloadTargets": "تحميل التارجت (Excel)",
+      "targetsFile": "تارجت البياعين {month}",
+      "targetsSheet": "التارجت",
+      "sheetTarget": "تارجت الشيت",
+      "increaseAmount": "الزيادة (ج.م)",
+      "targetsTitle": "تارجت البياعين · {month}",
+      "targetsTitleRaised": "تارجت البياعين · {month} · زيادة {pct}% (تقريب لأقرب {round})",
       "increasePct": "نسبة الزيادة",
       "increaseRound": "تقريب تارجت كل بياع لأقرب",
       "roundTo": "{amount}",

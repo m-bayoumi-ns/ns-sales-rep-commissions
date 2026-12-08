@@ -539,6 +539,13 @@
     "reps": {
       "role_salesCollections": "Sales & collections employee",
       "increaseTitle": "Raise the sellers' targets",
+      "downloadTargets": "Download targets (Excel)",
+      "targetsFile": "Sales targets {month}",
+      "targetsSheet": "Targets",
+      "sheetTarget": "Sheet target",
+      "increaseAmount": "Added (EGP)",
+      "targetsTitle": "Sales targets · {month}",
+      "targetsTitleRaised": "Sales targets · {month} · +{pct}% (rounded to {round})",
       "increasePct": "Increase by",
       "increaseRound": "Round each seller's target to",
       "roundTo": "Nearest {amount}",

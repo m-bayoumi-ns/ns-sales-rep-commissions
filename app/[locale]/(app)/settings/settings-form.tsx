@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRingIcon, CheckCircle2Icon, CopyIcon, FileSpreadsheetIcon, InfoIcon, Loader2Icon, PackageSearchIcon, PlusIcon, SaveIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { BellRingIcon, CheckCircle2Icon, CopyIcon, DownloadIcon, FileSpreadsheetIcon, InfoIcon, Loader2Icon, PackageSearchIcon, PlusIcon, SaveIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import type { Locale } from "@/i18n/routing";
 import { rateChanges } from "@/lib/commissions/changes";
 import { matchRep, normalizeName } from "@/lib/commissions/names";
 import { raiseRepTargets } from "@/lib/commissions/targets";
+import { downloadExcel } from "@/lib/excel/download";
 import type { ProductSearchResult } from "@/lib/commissions/odoo";
 import type { CommissionNotification } from "@/lib/commissions/notifications";
 import { ROLES, type CommissionSettings, type PctStep, type ProductRule, type RepSetting, type Role, type RoleRules, type Rules, type Tier } from "@/lib/commissions/schema";
@@ -1205,6 +1206,40 @@ function RepsCard({
   const ranges = settings.tiers.map((tier, index) => ({ index, key: String.fromCharCode(65 + index), active: tier.rate > 0 || tier.from > 0 || tier.to != null }));
   const sheetHasTargetColumns = Boolean(sheet.columns.total || sheet.columns.slow || sheet.columns.digital || sheetRangeColumns.some(Boolean));
   const rangeTotal = (index: number) => raised.reduce((sum, rep) => sum + (rep.rangeTargets?.[index] ?? 0), 0);
+  const [downloading, startDownload] = useTransition();
+  // The targets as shown (after this month's increase), straight from the form, saved or not.
+  const downloadTargets = () =>
+    startDownload(async () => {
+      const activeRanges = ranges.filter((range) => range.active);
+      await downloadExcel(
+        t("targetsFile", { month: settings.month }),
+        t("targetsSheet"),
+        [
+          { header: t("rep"), key: "name", width: 38 },
+          { header: `${t("sheetTarget")} (${t("egp")})`, key: "sheetTotal", width: 18 },
+          { header: `${t("total")} (${t("egp")})`, key: "total", width: 18 },
+          { header: t("increaseAmount"), key: "added", width: 16 },
+          ...activeRanges.map((range) => ({ header: `${t("range", { key: range.key })} (${rangeUnit})`, key: `tr${range.key}`, width: 16 })),
+          { header: `${t("slow")} (${unitLabel("slow")})`, key: "tSlow", width: 16 },
+          { header: `${t("digital")} (${unitLabel("digital")})`, key: "tDigital", width: 16 },
+        ],
+        settings.reps
+          .map((rep, index) => ({ rep, shown: raised[index] }))
+          .filter(({ rep }) => !isExtra(rep))
+          .map(({ rep, shown }) => ({
+            name: rep.name,
+            sheetTotal: rep.totalTarget,
+            total: shown.totalTarget,
+            added: rep.totalTarget != null && shown.totalTarget != null ? shown.totalTarget - rep.totalTarget : null,
+            ...Object.fromEntries(activeRanges.map((range) => [`tr${range.key}`, shown.rangeTargets?.[range.index] ?? null])),
+            tSlow: rep.slowTarget,
+            tDigital: rep.digitalTarget,
+          })),
+        increase.pct > 0
+          ? t("targetsTitleRaised", { month: monthName, pct: formatNumber(increase.pct), round: formatNumber(increase.roundTo) })
+          : t("targetsTitle", { month: monthName }),
+      );
+    });
   const setIncrease = (patch: Partial<typeof increase>) => update((current) => ({ ...current, targetIncrease: { ...current.targetIncrease, ...patch } }));
   return (
     <Card title={t("title")} description={t("description", { month: monthName })}>
@@ -1256,6 +1291,10 @@ function RepsCard({
             ) : null}
           </div>
           <p className="text-xs text-muted-foreground">{t("increaseHint")}</p>
+          <Button type="button" variant="outline" className="w-fit" onClick={downloadTargets} disabled={downloading}>
+            {downloading ? <Loader2Icon aria-hidden className="animate-spin" /> : <DownloadIcon aria-hidden />}
+            {t("downloadTargets")}
+          </Button>
         </div>
       ) : null}
       {settings.reps.length ? (
