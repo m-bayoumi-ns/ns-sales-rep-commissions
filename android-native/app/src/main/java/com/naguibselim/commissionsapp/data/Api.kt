@@ -194,6 +194,38 @@ class ApiClient(private val store: SessionStore) {
         }
     }
 
+    /** Seller guidance (kind = "collections" | "sales") — raw JSON, parsed in ui/CustomerInsights.kt. */
+    suspend fun fetchInsight(kind: String, rep: String): ApiResult<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val query = "?kind=${URLEncoder.encode(kind, "UTF-8")}&rep=${URLEncoder.encode(rep, "UTF-8")}"
+            val (status, raw) = executeAuthed("/api/app/insights$query", "GET")
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (status in 200..299 && json != null && json.optBoolean("ok")) ApiResult.Success(json)
+            else ApiResult.Error(code = json?.optString("error") ?: "load_failed", status = status)
+        } catch (e: Throwable) {
+            ApiResult.Error(code = "network_error", detail = e.localizedMessage)
+        }
+    }
+
+    /** Saves (or clears, when all empty) the seller's note on one customer. Returns the saved note JSON (or null when cleared). */
+    suspend fun saveCustomerNote(rep: String, partnerId: Int, reason: String?, note: String, promiseDate: String?): ApiResult<JSONObject?> = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().apply {
+                put("rep", rep)
+                put("partnerId", partnerId)
+                put("reason", reason ?: JSONObject.NULL)
+                put("note", note)
+                put("promiseDate", promiseDate ?: JSONObject.NULL)
+            }
+            val (status, raw) = executeAuthed("/api/app/insights", "POST", body.toString())
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (status in 200..299 && json != null && json.optBoolean("ok")) ApiResult.Success(json.optJSONObject("note"))
+            else ApiResult.Error(code = json?.optString("error") ?: "save_failed", status = status)
+        } catch (e: Throwable) {
+            ApiResult.Error(code = "network_error", detail = e.localizedMessage)
+        }
+    }
+
     suspend fun fetchNotifications(): ApiResult<NotificationsPayload> = withContext(Dispatchers.IO) {
         try {
             val (status, raw) = executeAuthed("/api/app/notifications", "GET")

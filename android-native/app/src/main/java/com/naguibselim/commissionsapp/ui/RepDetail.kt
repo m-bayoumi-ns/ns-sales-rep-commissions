@@ -136,7 +136,7 @@ fun RepDetailView(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = tr("كل المندوبين", "All sellers"),
+                    text = tr("كل الفريق", "All Team"),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = c.mutedForeground
@@ -1004,6 +1004,10 @@ private fun SalesSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (detail.rep.odooUserId != null) {
+                // Customers worth a visit (silent / late for their cycle / down on last year) and what to offer them.
+                SalesOpportunitiesCard(repKey = detail.rep.key)
+            }
             Text(
                 text = tr("اختر طريقة عرض العمولة", "Choose a commission view"),
                 modifier = Modifier
@@ -1808,14 +1812,20 @@ private fun CollectionsSection(
         }
     }
 
-    NsGroupCard(title = tr("عملائي", "My customers")) {
-        NsListRow(
-            icon = LucideIcons.Users,
-            label = tr("المستحق عليهم اليوم", "They owe today"),
-            sub = if (clock.closed) tr("تظهر للشهر الحالي فقط", "Shown for the current month only")
-            else tr("إجمالي مديونية عملائك المفتوحة", "Total open debt of your customers"),
-            value = if (detail.rep.receivables == null) "—" else Format.currency(detail.rep.receivables, isAr)
-        )
+    val debtToday = if (detail.rep.receivables == null) "—" else Format.currency(detail.rep.receivables, isAr)
+    if (detail.rep.odooUserId != null) {
+        // Customer by customer: what each owes, how late, who to collect from first, and the seller's notes.
+        CollectionCustomersCard(repKey = detail.rep.key, debtTodayText = debtToday)
+    } else {
+        NsGroupCard(title = tr("عملائي", "My customers")) {
+            NsListRow(
+                icon = LucideIcons.Users,
+                label = tr("المستحق عليهم اليوم", "They owe today"),
+                sub = if (clock.closed) tr("تظهر للشهر الحالي فقط", "Shown for the current month only")
+                else tr("إجمالي مديونية عملائك المفتوحة", "Total open debt of your customers"),
+                value = debtToday
+            )
+        }
     }
 }
 

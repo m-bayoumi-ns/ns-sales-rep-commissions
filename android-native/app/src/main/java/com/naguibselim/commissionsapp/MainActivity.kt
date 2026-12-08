@@ -93,6 +93,7 @@ import com.naguibselim.commissionsapp.ui.AdminSettingsScreen
 import com.naguibselim.commissionsapp.ui.AppUiState
 import com.naguibselim.commissionsapp.ui.AppViewModel
 import com.naguibselim.commissionsapp.ui.CommissionsScreen
+import com.naguibselim.commissionsapp.ui.LocalApiClient
 import com.naguibselim.commissionsapp.ui.LocalNsColors
 import com.naguibselim.commissionsapp.ui.LoginScreen
 import com.naguibselim.commissionsapp.ui.LtrText
@@ -322,7 +323,7 @@ private fun MainAuthenticatedShell(
                 )
             } else {
                 when (state.navDestination) {
-                    MainNavDestination.COMMISSIONS -> {
+                    MainNavDestination.COMMISSIONS -> CompositionLocalProvider(LocalApiClient provides viewModel.api) {
                         CommissionsScreen(
                             loading = state.loadingCommissions,
                             refreshing = state.refreshingCommissions,
