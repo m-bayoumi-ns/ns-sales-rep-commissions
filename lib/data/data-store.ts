@@ -29,6 +29,10 @@ export function dataServer(): { s3: S3Client; bucket: string } {
     region: env("DATA_S3_REGION", "us-east-1"),
     forcePathStyle: true,
     credentials: { accessKeyId: env("DATA_S3_ACCESS_KEY"), secretAccessKey: env("DATA_S3_SECRET_KEY") },
+    // Files uploaded in parts come back with a checksum of the parts that never matches the whole file:
+    // check it only where S3 requires it.
+    responseChecksumValidation: "WHEN_REQUIRED",
+    requestChecksumCalculation: "WHEN_REQUIRED",
   });
   return { s3: client, bucket: env("DATA_S3_BUCKET", "naguib-selim-db") };
 }

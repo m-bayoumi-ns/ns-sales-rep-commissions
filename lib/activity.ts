@@ -18,6 +18,7 @@ export type ActivityAction =
   | "username_changed"
   | "seller_display_name_changed"
   | "save_commission_settings"
+  | "odoo_refresh"
   | "android_download_changed"
   | "delete_account";
 

@@ -313,7 +313,7 @@ export function readTargetSheet(month: string): Promise<TargetSheet> {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
     return parseTargetWorkbook(workbook, objectPath);
-  });
+  }, { local: true });
 }
 
 export function parseTargetWorkbook(workbook: ExcelJS.Workbook, objectPath: string): TargetSheet {

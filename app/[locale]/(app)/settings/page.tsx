@@ -13,6 +13,9 @@ import { addMonths, currentMonth } from "@/lib/finance/core";
 import { listSellerAccounts } from "@/lib/accounts/server";
 import { loadAppSettings } from "@/lib/accounts/app-settings";
 import { allNotifications } from "@/lib/commissions/notifications";
+import { OdooRefreshSetting } from "@/components/settings/odoo-refresh-setting";
+import { readOdooRefresh, DEFAULT_REFRESH } from "@/lib/cache/refresh";
+import { readCacheStatus } from "@/lib/cache/shared";
 import { SettingsForm } from "./settings-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,7 +43,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/[lo
   const next = addMonths(currentMonth(), 1);
   const wanted = Array.isArray(raw) ? raw[0] : raw;
   const month = wanted === next ? next : resolveMonth(wanted);
-  const [setup, accounts, appSettings, months, notifications] = await Promise.all([
+  const [setup, accounts, appSettings, months, notifications, odooRefresh, cacheStatus] = await Promise.all([
     loadMonthSetup(month),
     listSellerAccounts().catch((error) => {
       console.error("[settings] seller accounts unavailable:", error);
@@ -49,11 +52,14 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/[lo
     loadAppSettings(),
     availableSettingsMonths(),
     allNotifications(),
+    readOdooRefresh().catch(() => DEFAULT_REFRESH),
+    readCacheStatus(),
   ]);
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeading title={t("title")} eyebrow={t("eyebrow")} subtitle={t("description")} />
+      <OdooRefreshSetting initial={odooRefresh} status={cacheStatus ? { seenAt: cacheStatus.seenAt, round: cacheStatus.round, nextAt: cacheStatus.nextAt } : null} />
       <MonthBar months={[...new Set([next, ...months])]} month={month} live={false} showStatus={false} />
       <SettingsForm
         key={`${month}:${setup.stored.settings.updatedAt ?? setup.stored.source}`}

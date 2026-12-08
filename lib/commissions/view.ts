@@ -38,7 +38,7 @@ function allAvailableMonths(): Promise<string[]> {
       ...targetMonthsWithTargets.filter((month) => month > now).sort((a, b) => a.localeCompare(b)),
       ...targetMonthsWithTargets.filter((month) => month < now).sort((a, b) => b.localeCompare(a)),
     ];
-  });
+  }, { local: true });
 }
 
 /** Months with targets that are inside the administrator-configured report window. */
@@ -160,6 +160,11 @@ export function monthReps(stored: StoredSettings, sheet: TargetSheet, candidates
     usedKeys.add(key);
     return { ...rep, key };
   });
+}
+
+/** The Odoo user ids of the month's reps — the set the data server reads (lib/cache/jobs.ts). */
+export function monthRepIds(reps: RepEntry[]): number[] {
+  return [...new Set(reps.map((rep) => rep.odooUserId).filter((id): id is number => id != null))].sort((a, b) => a - b);
 }
 
 export async function loadMonthSetup(month: string) {
@@ -300,16 +305,15 @@ export async function getCommissionsView(user: AppUser, month: string, repKey: s
   const setup = await loadMonthSetup(month);
   const { settings } = setup.stored;
   const reps = visibleReps(user, setup.reps);
-  const ids = [...new Set(reps.map((rep) => rep.odooUserId).filter((id): id is number => id != null))];
-  // Management roles earn on other reps' sales (their team, or the whole department), so their lines are
-  // needed too — even when the signed-in user may only see their own statement.
-  const allIds = [...new Set(setup.reps.map((rep) => rep.odooUserId).filter((id): id is number => id != null))];
+  // Every rep of the month is read once (the copy the data server keeps) and each user sees their own reps from it.
+  // Management roles earn on other reps' sales (their team, or the whole department), so all lines are needed anyway.
+  const allIds = monthRepIds(setup.reps);
   const needsAll = reps.some((rep) => rep.role != null);
   const [lines, collections, receivables] = await Promise.all([
-    getSalesLines(month, needsAll ? allIds : ids),
-    getCollections(month, needsAll ? allIds : ids),
+    getSalesLines(month, allIds),
+    getCollections(month, allIds),
     // Debt is "today": only meaningful for the open month.
-    clock.closed ? Promise.resolve([]) : getReceivables(ids),
+    clock.closed ? Promise.resolve([]) : getReceivables(allIds),
   ]);
 
   const linesBy = Map.groupBy(lines, (line) => line.repId);

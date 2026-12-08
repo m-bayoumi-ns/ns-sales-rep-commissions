@@ -1,4 +1,6 @@
-/** Shared helpers of the financial reports: months, the per-instance cache, branch matching. */
+/** Shared helpers of the financial reports: months, the Odoo read cache, branch matching. */
+import { after } from "next/server";
+import { type CacheStatus, readCacheStatus, readShared, writeShared } from "@/lib/cache/shared";
 import { cairoNow, diffDays } from "@/lib/metrics/dates";
 
 // ---------------------------------------------------------------- months ("YYYY-MM")
@@ -52,50 +54,153 @@ export function daysBetween(from: string, to: string): number {
   return diffDays(from, to);
 }
 
-// ---------------------------------------------------------------- small TTL cache (per server instance)
-type Entry = { at: number; ttl: number; stale: number; value: Promise<unknown>; settled: unknown; refreshing: boolean };
-const store = new Map<string, Entry>();
+// ---------------------------------------------------------------- Odoo reads: pulled on the data server, read here
+// The data server (scripts/cache-server.ts) pulls the commission reads (each month's sales, collections, debt, the
+// catalog, the reps) every period chosen in Settings and saves each one to App_Cache/ns-sales-rep-commissions/
+// (lib/cache/shared.ts) with its time in _status.json. A Vercel server:
+//   - keeps the copies it read in memory and reads _status.json at most once a minute; a newer copy there is read
+//     in the background (the page keeps the copy it has until then);
+//   - for a read the server doesn't pull (one seller's customers, product search…): uses a saved copy younger than
+//     `ttlMs` (another instance's), else reads Odoo once and saves it for the others; after `ttlMs` the last copy is
+//     still shown for up to `staleMs` (default: `ttlMs`) while a fresh one is read in the background.
+// On the data server itself (NS_CACHE_SERVER=1) every call reads Odoo and saves the copy, once per round.
+type Kept = { at: number; value: unknown; refreshing: boolean };
+const store = globalThis as typeof globalThis & { __commissionsKept?: Map<string, Kept>; __cacheStatus?: { at: number; value: Promise<CacheStatus | null> } };
+const kept = (store.__commissionsKept ??= new Map<string, Kept>());
+const loading = new Map<string, Promise<unknown>>();
+const STATUS_MS = 60_000;
+
+function cacheStatus(): Promise<CacheStatus | null> {
+  const memo = store.__cacheStatus;
+  if (memo && Date.now() - memo.at < STATUS_MS) return memo.value;
+  const value = readCacheStatus();
+  store.__cacheStatus = { at: Date.now(), value };
+  return value;
+}
+
+export const isCacheServer = () => process.env.NS_CACHE_SERVER === "1";
+
+/** Forgets every copy this server keeps (tests). */
+export function clearCache() {
+  kept.clear();
+  local.clear();
+  loading.clear();
+  store.__cacheStatus = undefined;
+}
+
+/** Keeps the function running until `task` ends (Next's after(); outside a request it just runs). */
+function background(task: Promise<unknown>) {
+  try {
+    after(() => task);
+  } catch {
+    void task;
+  }
+}
+
+// ── On the data server ──
+let round: Map<string, Promise<unknown>> | null = null;
+let pulled: Record<string, number> = {};
+
+/** Starts a refresh round (scripts/cache-server.ts); returns the keys pulled in it with their times when it ends. */
+export function startRound(): () => Record<string, number> {
+  round = new Map();
+  pulled = {};
+  return () => {
+    round = null;
+    return pulled;
+  };
+}
+
+function produce<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const memo = round?.get(key) as Promise<T> | undefined;
+  if (memo) return memo;
+  const value = (async () => {
+    const result = await load();
+    const at = Date.now();
+    await writeShared(key, at, result);
+    pulled[key] = at;
+    return result;
+  })();
+  round?.set(key, value);
+  return value;
+}
+
+// ── Per instance only (options.local) ──
+const local = new Map<string, { at: number; value: Promise<unknown> }>();
+function localCached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = local.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value as Promise<T>;
+  const value = load();
+  local.set(key, { at: Date.now(), value });
+  value.catch(() => local.delete(key));
+  if (local.size > 100) local.delete(local.keys().next().value!);
+  return value;
+}
+
+// ── On Vercel ──
+function remember(key: string, at: number, value: unknown) {
+  kept.set(key, { at, value, refreshing: false });
+  if (kept.size > 500) kept.delete(kept.keys().next().value!);
+}
+
+/** The newest copy: the server's / another instance's when young enough (`maxAge`), else read Odoo and save it. */
+function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Promise<T> {
+  const inFlight = loading.get(key) as Promise<T> | undefined;
+  if (inFlight) return inFlight;
+  const value = (async () => {
+    const copy = await readShared<T>(key);
+    if (copy && Date.now() - copy.at < maxAge) {
+      remember(key, copy.at, copy.value);
+      return copy.value;
+    }
+    const result = await load();
+    const at = Date.now();
+    remember(key, at, result);
+    background(writeShared(key, at, result));
+    return result;
+  })().finally(() => loading.delete(key));
+  loading.set(key, value);
+  return value;
+}
 
 /**
- * Memoizes an Odoo read for `ttlMs`. Concurrent callers share one in-flight request; a failed
- * read is forgotten so the next request retries. Keys must include every input of `load`.
- *
- * `staleMs` (stale-while-revalidate): after the TTL, the last good value is still served for up to
- * `staleMs` while a fresh read runs in the background — so a slow read (the receivables snapshot)
- * only makes the very first visitor wait.
+ * `local`: a quick read of a file people edit (the target workbook): kept per instance for `ttlMs` only, never
+ * pulled by the data server or shared, so an edit shows within `ttlMs`.
  */
-export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, options: { staleMs?: number } = {}): Promise<T> {
-  const now = Date.now();
-  const hit = store.get(key);
-  if (hit && now - hit.at < hit.ttl) return hit.value as Promise<T>;
-  if (hit && hit.settled !== undefined && now - hit.at < hit.ttl + hit.stale) {
-    if (!hit.refreshing) {
-      hit.refreshing = true;
-      load()
-        .then((value) => store.set(key, { at: Date.now(), ttl: ttlMs, stale: options.staleMs ?? 0, value: Promise.resolve(value), settled: value, refreshing: false }))
-        .catch((error) => {
-          hit.refreshing = false;
-          console.error(`[cache] background refresh of ${key} failed:`, error);
-        });
+export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, options: { staleMs?: number; local?: boolean } = {}): Promise<T> {
+  if (options.local) return localCached(key, ttlMs, load);
+  if (isCacheServer()) return produce(key, load);
+  const status = await cacheStatus();
+  const serverAt = status?.keys[key];
+  const hit = kept.get(key);
+  const refresh = (maxAge: number) => {
+    if (!hit || hit.refreshing) return;
+    hit.refreshing = true;
+    background(
+      fetchCopy(key, maxAge, load).catch((error) => {
+        hit.refreshing = false;
+        console.error(`[cache] refreshing ${key} failed:`, error);
+      }),
+    );
+  };
+
+  if (serverAt != null) {
+    // The server pulls this one: never read Odoo here while it has a copy.
+    if (hit) {
+      if (serverAt > hit.at) refresh(Infinity);
+      return hit.value as T;
     }
-    return Promise.resolve(hit.settled as T);
+    return fetchCopy(key, Infinity, load);
   }
-  const entry: Entry = { at: now, ttl: ttlMs, stale: options.staleMs ?? 0, value: Promise.resolve(), settled: undefined, refreshing: false };
-  entry.value = load().then(
-    (value) => {
-      entry.settled = value;
-      return value;
-    },
-    (error) => {
-      if (store.get(key) === entry) store.delete(key);
-      throw error;
-    },
-  );
-  store.set(key, entry);
-  if (store.size > 500) {
-    for (const [name, item] of store) if (now - item.at > item.ttl + item.stale) store.delete(name);
+  if (hit) {
+    const age = Date.now() - hit.at;
+    if (age < ttlMs) return hit.value as T;
+    if (age < ttlMs + (options.staleMs ?? ttlMs)) {
+      refresh(ttlMs);
+      return hit.value as T;
+    }
   }
-  return entry.value as Promise<T>;
+  return fetchCopy(key, ttlMs, load);
 }
 
 export const MINUTE = 60_000;
