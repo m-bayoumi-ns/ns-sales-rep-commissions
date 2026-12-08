@@ -8,6 +8,7 @@ import { useRouter } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import { rateChanges } from "@/lib/commissions/changes";
 import { matchRep, normalizeName } from "@/lib/commissions/names";
+import { raiseRepTargets } from "@/lib/commissions/targets";
 import type { ProductSearchResult } from "@/lib/commissions/odoo";
 import type { CommissionNotification } from "@/lib/commissions/notifications";
 import { ROLES, type CommissionSettings, type PctStep, type ProductRule, type RepSetting, type Role, type RoleRules, type Rules, type Tier } from "@/lib/commissions/schema";
@@ -118,7 +119,8 @@ export function SettingsForm({ month, notifications, excelExportAccess, monthVis
     ...initial,
     month,
     // Targets come from Excel; saved settings provide only the Odoo link.
-    reps: monthReps.map((rep) => ({ name: rep.name, odooUserId: rep.odooUserId, totalTarget: rep.totalTarget, slowTarget: rep.slowTarget, digitalTarget: rep.digitalTarget, rangeTargets: rep.rangeTargets, role: rep.role, team: rep.team })),
+    // The sheet's own targets: this month's increase is applied on top while showing them (raiseRepTargets).
+    reps: monthReps.map((rep) => ({ name: rep.name, odooUserId: rep.odooUserId, totalTarget: rep.sheetTotalTarget, slowTarget: rep.slowTarget, digitalTarget: rep.digitalTarget, rangeTargets: rep.sheetRangeTargets, role: rep.role, team: rep.team })),
   }));
   const [dirty, setDirty] = useState(source !== "saved");
   const [status, setStatus] = useState<{ kind: "saved" | "error"; text: string } | null>(null);
@@ -1192,14 +1194,18 @@ function RepsCard({
   const sheetNames = useMemo(() => new Set(monthReps.filter((rep) => !rep.extra).map((rep) => normalizeName(rep.name))), [monthReps]);
   const isExtra = (rep: RepSetting) => !sheetNames.has(normalizeName(rep.name));
   const autoOf = useMemo(() => new Map(monthReps.map((rep) => [rep.name, matchRep(rep.name, candidates)?.id ?? null])), [monthReps, candidates]);
-  const total = settings.reps.reduce((sum, rep) => sum + (rep.totalTarget ?? 0), 0);
+  const increase = settings.targetIncrease;
+  const raised = settings.reps.map((rep) => raiseRepTargets(rep, increase));
+  const sheetTotal = settings.reps.reduce((sum, rep) => sum + (rep.totalTarget ?? 0), 0);
+  const total = raised.reduce((sum, rep) => sum + (rep.totalTarget ?? 0), 0);
   const slowTotal = settings.reps.reduce((sum, rep) => sum + (rep.slowTarget ?? 0), 0);
   const digitalTotal = settings.reps.reduce((sum, rep) => sum + (rep.digitalTarget ?? 0), 0);
   const unitLabel = (key: "slow" | "digital") => (units[key] === "qty" ? t("qty") : t("egp"));
   const rangeUnit = settings.rules.rangeUnit === "qty" ? t("qty") : t("egp");
   const ranges = settings.tiers.map((tier, index) => ({ index, key: String.fromCharCode(65 + index), active: tier.rate > 0 || tier.from > 0 || tier.to != null }));
   const sheetHasTargetColumns = Boolean(sheet.columns.total || sheet.columns.slow || sheet.columns.digital || sheetRangeColumns.some(Boolean));
-  const rangeTotal = (index: number) => settings.reps.reduce((sum, rep) => sum + (rep.rangeTargets?.[index] ?? 0), 0);
+  const rangeTotal = (index: number) => raised.reduce((sum, rep) => sum + (rep.rangeTargets?.[index] ?? 0), 0);
+  const setIncrease = (patch: Partial<typeof increase>) => update((current) => ({ ...current, targetIncrease: { ...current.targetIncrease, ...patch } }));
   return (
     <Card title={t("title")} description={t("description", { month: monthName })}>
       <p className={cn("flex flex-wrap items-center gap-2 text-sm", sheet.found ? "text-muted-foreground" : "text-warning")}>
@@ -1227,6 +1233,31 @@ function RepsCard({
           <option value="qty">{t("unitQty")}</option>
         </select>
       </label>
+      {settings.reps.length ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <span className="text-sm font-semibold">{t("increaseTitle")}</span>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-40">
+              <Field label={t("increasePct")}>
+                <NumberInput label={t("increasePct")} value={increase.pct || null} onChange={(value) => setIncrease({ pct: Math.min(500, Math.max(0, value ?? 0)) })} placeholder="0" suffix="%" />
+              </Field>
+            </div>
+            <label className="flex flex-col gap-1 text-xs font-medium">
+              {t("increaseRound")}
+              <select value={increase.roundTo} onChange={(event) => setIncrease({ roundTo: Number(event.target.value) === 100_000 ? 100_000 : 50_000 })} className={cn(inputClass, "w-auto")}>
+                <option value={50_000}>{t("roundTo", { amount: formatNumber(50_000) })}</option>
+                <option value={100_000}>{t("roundTo", { amount: formatNumber(100_000) })}</option>
+              </select>
+            </label>
+            {increase.pct > 0 ? (
+              <p className="pb-2 text-sm">
+                {t("increaseSummary", { before: formatNumber(sheetTotal), after: formatNumber(total), diff: formatNumber(total - sheetTotal) })}
+              </p>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">{t("increaseHint")}</p>
+        </div>
+      ) : null}
       {settings.reps.length ? (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[1520px] text-sm">
@@ -1282,11 +1313,16 @@ function RepsCard({
                       <RolePicker rep={rep} reps={settings.reps} extra={isExtra(rep)} onChange={(patch) => setRep(index, patch)} />
                     </td>
                     <td className="px-3 py-2">
-                      <NumberInput label={t("total")} value={rep.totalTarget} onChange={() => {}} placeholder="—" readOnly />
+                      <NumberInput label={t("total")} value={raised[index].totalTarget} onChange={() => {}} placeholder="—" readOnly />
+                      {raised[index].totalTarget !== rep.totalTarget ? (
+                        <span dir="ltr" className="mt-1 block text-[11px] text-muted-foreground">
+                          {t("fromSheet", { amount: formatNumber(rep.totalTarget ?? 0) })}
+                        </span>
+                      ) : null}
                     </td>
                     {ranges.map((range) => (
                       <td key={range.key} className="px-3 py-2">
-                        <NumberInput label={t("range", { key: range.key })} value={rep.rangeTargets?.[range.index] ?? null} onChange={() => {}} placeholder="—" readOnly />
+                        <NumberInput label={t("range", { key: range.key })} value={raised[index].rangeTargets?.[range.index] ?? null} onChange={() => {}} placeholder="—" readOnly />
                       </td>
                     ))}
                     <td className="px-3 py-2">

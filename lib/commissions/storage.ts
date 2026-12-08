@@ -153,7 +153,8 @@ export async function loadSettings(month: string): Promise<StoredSettings> {
     if (previous) {
       // Rates and rules carry over; targets are per month, so they do not.
       const reps = previous.reps.map((rep) => ({ ...rep, totalTarget: null, slowTarget: null, digitalTarget: null, rangeTargets: [] }));
-      return { settings: { ...previous, month, reps, updatedAt: null, updatedBy: null }, source: "inherited", inheritedFrom: earlier };
+      // A target increase belongs to its own month's sheet; a new month starts from its sheet as is.
+      return { settings: { ...previous, month, reps, targetIncrease: { pct: 0, roundTo: previous.targetIncrease.roundTo }, updatedAt: null, updatedBy: null }, source: "inherited", inheritedFrom: earlier };
     }
   }
   return { settings: defaultSettings(month), source: "default", inheritedFrom: null };

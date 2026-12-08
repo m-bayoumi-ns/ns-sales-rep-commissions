@@ -166,6 +166,10 @@ const settingsObjectSchema = z.object({
   categoryRates: z.object({ slow: pct.default(0), digital: pct.default(0) }).default({ slow: 0, digital: 0 }),
   rules: rulesSchema,
   reps: z.array(repSettingSchema).max(300).default([]),
+  /** Raise every rep's total target from the sheet by this % this month, rounded to the nearest 50,000 / 100,000. */
+  targetIncrease: z
+    .object({ pct: z.number().min(0).max(500).default(0), roundTo: z.union([z.literal(50_000), z.literal(100_000)]).default(50_000) })
+    .default({ pct: 0, roundTo: 50_000 }),
   updatedAt: z.string().nullable().default(null),
   updatedBy: z.string().nullable().default(null),
 });

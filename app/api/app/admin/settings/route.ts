@@ -147,6 +147,9 @@ export async function PUT(request: NextRequest) {
     };
 
     const before = (await loadSettings(clean.month)).settings;
+    // The Android app doesn't edit the target increase (and older versions don't send it): keep the saved one.
+    const sent = (body?.settings ?? body) as { targetIncrease?: unknown } | null;
+    if (!sent || sent.targetIncrease === undefined) clean.targetIncrease = before.targetIncrease;
     await saveSettings(clean);
 
     const changes = rateChanges(before, clean);

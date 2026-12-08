@@ -5,6 +5,7 @@ import { calculate, isNsProductRule, lineCommissionBasis, productRuleFor, projec
 import { cleanRepName, matchRep, normalizeName } from "./names";
 import { autoMatchProducts, getCollections, getRepCandidates, getReceivables, getSalesLines, getUserNames, type OdooRep, type RepSaleLine } from "./odoo";
 import type { Category, CommissionSettings, Role } from "./schema";
+import { raiseRepTargets } from "./targets";
 import { filterVisibleMonths } from "./month-visibility";
 import { listTargetMonths, loadSettings, readTargetSheet, type StoredSettings, type TargetSheet } from "./storage";
 import { loadAppSettings } from "@/lib/accounts/app-settings";
@@ -83,6 +84,9 @@ export type RepEntry = {
   slowTarget: number | null;
   digitalTarget: number | null;
   rangeTargets: (number | null)[];
+  /** The total and price-range targets as written in the sheet (before this month's increase). */
+  sheetTotalTarget: number | null;
+  sheetRangeTargets: (number | null)[];
   /** Management role this month (saved in the month's settings); null = regular rep. */
   role: Role | null;
   /** Team Leader: names of the reps reporting to them. */
@@ -110,10 +114,11 @@ export function monthReps(stored: StoredSettings, sheet: TargetSheet, candidates
       odooUserId,
       odooName: odooUserId ? (candidates.find((rep) => rep.id === odooUserId)?.name ?? userNames.get(odooUserId) ?? null) : null,
       linkedBy: own?.odooUserId ? "manual" : auto ? "auto" : null,
-      totalTarget: row.totalTarget,
+      ...raiseRepTargets({ totalTarget: row.totalTarget, rangeTargets: [0, 1, 2].map((index) => row.rangeTargets[index] ?? null) }, stored.settings.targetIncrease),
+      sheetTotalTarget: row.totalTarget,
+      sheetRangeTargets: [0, 1, 2].map((index) => row.rangeTargets[index] ?? null),
       slowTarget: row.slowTarget,
       digitalTarget: row.digitalTarget,
-      rangeTargets: [0, 1, 2].map((index) => row.rangeTargets[index] ?? null),
       role: own?.role ?? null,
       team: own?.role === "teamLeader" ? (own.team ?? []) : [],
       extra: false,
@@ -134,6 +139,8 @@ export function monthReps(stored: StoredSettings, sheet: TargetSheet, candidates
       slowTarget: null,
       digitalTarget: null,
       rangeTargets: [null, null, null],
+      sheetTotalTarget: null,
+      sheetRangeTargets: [null, null, null],
       role: own.role,
       team: own.role === "teamLeader" ? own.team : [],
       extra: true,

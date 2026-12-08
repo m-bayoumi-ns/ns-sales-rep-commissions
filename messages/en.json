@@ -538,6 +538,13 @@
     },
     "reps": {
       "role_salesCollections": "Sales & collections employee",
+      "increaseTitle": "Raise the sellers' targets",
+      "increasePct": "Increase by",
+      "increaseRound": "Round each seller's target to",
+      "roundTo": "Nearest {amount}",
+      "increaseSummary": "Total target {before} → {after} (+{diff})",
+      "increaseHint": "Applied to each seller's total target from the sheet, then rounded. Price-range targets keep their share of the total; slow-moving and digital stay as in the sheet. Saved for this month only — the sheet itself isn't changed.",
+      "fromSheet": "Sheet: {amount}",
       "staffTitle": "Sales & collections employee",
       "staffHint": "For an employee who isn't a sales rep. A fixed amount for each percentage range — once for sales achievement, once for the collection rate; the two are added.",
       "staffSales": "Sales: department sales as % of the total target of all reps",
