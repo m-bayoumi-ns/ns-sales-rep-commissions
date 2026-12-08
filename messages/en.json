@@ -890,7 +890,10 @@
       "usernameReserved": "Will be used when the account is created",
       "renameNote": "The rep signs in with the new username; the password stays the same."
     },
-    "otherTitle": "Other seller accounts (not in the current targets sheet)"
+    "otherTitle": "Other seller accounts (not in the current targets sheet)",
+    "delete": "Delete",
+    "deleted": "Account deleted",
+    "deleteConfirm": "Delete the account of {name} ({username}) for good? Its username becomes free to use. This can't be undone."
   },
   "notify": {
     "label": "Notifications",

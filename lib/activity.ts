@@ -18,7 +18,8 @@ export type ActivityAction =
   | "username_changed"
   | "seller_display_name_changed"
   | "save_commission_settings"
-  | "android_download_changed";
+  | "android_download_changed"
+  | "delete_account";
 
 /**
  * Writes one row to public.activity_logs. Never throws: logging must not break a

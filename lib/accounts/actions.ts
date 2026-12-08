@@ -14,6 +14,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   type CreateResult,
   createSheetAccounts,
+  deleteSellerAccount,
   loadAppSettings,
   saveAppSettings,
   setMustChangePassword,
@@ -79,6 +80,19 @@ export async function setAccountActive(userId: string, active: boolean): Promise
     return { ok: true };
   } catch (error) {
     console.error("[accounts] set active failed:", error);
+    return { ok: false };
+  }
+}
+
+export async function deleteAccount(userId: string): Promise<AccountResult> {
+  const admin = await requireAdmin();
+  try {
+    await deleteSellerAccount(z.string().min(1).parse(userId));
+    after(() => logActivity({ action: "delete_account", userId: admin.id, email: admin.email, details: { target: userId } }));
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (error) {
+    console.error("[accounts] delete failed:", error);
     return { ok: false };
   }
 }

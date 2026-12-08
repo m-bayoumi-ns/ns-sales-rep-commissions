@@ -108,6 +108,20 @@ export async function setSellerActive(userId: string, active: boolean) {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Deletes a seller account for good (e.g. a duplicate left after a rep's name changed in the sheet), freeing its
+ * username. Sales-rep accounts only — never managers or administrators.
+ */
+export async function deleteSellerAccount(userId: string) {
+  await assertSeller(userId);
+  if (isDemoMode()) return;
+  const admin = createSupabaseAdminClient();
+  const { error: profileError } = await admin.from(PROFILE_TABLE).delete().eq("id", userId);
+  if (profileError) throw new Error(profileError.message);
+  const { error } = await admin.auth.admin.deleteUser(userId);
+  if (error) throw new Error(error.message);
+}
+
 /** Turns the "change password at next sign-in" flag on or off. It clears itself when the user changes the password. */
 export async function setMustChangePassword(userId: string, value: boolean, { checkSeller = true } = {}) {
   if (checkSeller) await assertSeller(userId);

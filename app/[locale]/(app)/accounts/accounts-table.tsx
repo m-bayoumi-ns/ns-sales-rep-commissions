@@ -1,12 +1,12 @@
 "use client";
 
-import { CheckCircle2Icon, Clock3Icon, KeyRoundIcon, Loader2Icon, UserRoundIcon } from "lucide-react";
+import { CheckCircle2Icon, Clock3Icon, KeyRoundIcon, Loader2Icon, Trash2Icon, UserRoundIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { setAccountActive, setForcePassword } from "@/lib/accounts/actions";
+import { deleteAccount, setAccountActive, setForcePassword } from "@/lib/accounts/actions";
 import type { SellerAccount } from "@/lib/accounts/server";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -45,6 +45,16 @@ export function AccountsTable({ accounts }: { accounts: SellerAccount[] }) {
       else toast.error(t("failed"));
       router.refresh();
     });
+
+  const remove = (row: SellerAccount) => {
+    if (!window.confirm(t("deleteConfirm", { name: row.name, username: row.username ?? row.email }))) return;
+    start(async () => {
+      const result = await deleteAccount(row.id);
+      if (result.ok) toast.success(t("deleted"));
+      else toast.error(t("failed"));
+      router.refresh();
+    });
+  };
 
   const pendingCount = rows.filter((row) => !row.active).length;
   return (
@@ -101,6 +111,15 @@ export function AccountsTable({ accounts }: { accounts: SellerAccount[] }) {
                   />
                   {t("forceSwitch")}
                 </label>
+                <button
+                  type="button"
+                  onClick={() => remove(row)}
+                  disabled={pending}
+                  className="flex flex-col items-center gap-1 text-[11px] text-destructive hover:underline disabled:opacity-50"
+                >
+                  <Trash2Icon aria-hidden className="size-5" />
+                  {t("delete")}
+                </button>
               </div>
             </li>
           ))}
