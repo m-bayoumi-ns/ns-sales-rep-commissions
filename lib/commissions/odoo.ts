@@ -453,3 +453,127 @@ export function getReceivables(repIds: number[]): Promise<RepReceivable[]> {
     { staleMs: 6 * 60 * MINUTE },
   );
 }
+
+// ---------------------------------------------------------------- customer insights (collections & sales guidance)
+/** One open (not yet fully paid) receivable entry of a customer: an invoice, or a credit not yet used. */
+export type OpenItem = { partnerId: number; partnerName: string; ref: string; date: string; due: string; residual: number };
+/** A receipt from a customer (payment / cheque / treasury entry booked on their account). */
+export type CustomerReceipt = { partnerId: number; date: string; amount: number };
+/** A posted invoice (+) or credit note (−) of the rep, net of tax, by customer. */
+export type CustomerInvoice = { partnerId: number; partnerName: string; date: string; amount: number };
+/** A customer's purchases of one product over a period (net of tax). */
+export type CustomerProductTotal = { partnerId: number; templateId: number; productName: string; code: string | null; amount: number; qty: number };
+
+type OpenItemRow = { id: number; partner_id: Many2one; move_name: string | false; date: string | false; date_maturity: string | false; amount_residual: number };
+type ReceiptRow = { id: number; partner_id: Many2one; date: string | false; balance: number };
+type InvoiceRow = { id: number; commercial_partner_id: Many2one; invoice_date: string | false; amount_untaxed_signed: number };
+
+/** Open receivable entries of the customers whose salesperson is the rep (what each customer owes, and since when). */
+export function getOpenItems(repId: number): Promise<OpenItem[]> {
+  return cached(`customer-open-items:${repId}`, 15 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    if (!catalog.customerAccountIds.length) return [];
+    const rows = await searchReadAll<OpenItemRow>(
+      "account.move.line",
+      [
+        ["account_id", "in", catalog.customerAccountIds],
+        ["parent_state", "=", "posted"],
+        ["reconciled", "=", false],
+        ["amount_residual", "!=", 0],
+        ["partner_id", "not in", icList(catalog)],
+        ["partner_id.user_id", "=", repId],
+      ],
+      ["id", "partner_id", "move_name", "date", "date_maturity", "amount_residual"],
+    );
+    return rows.flatMap((row) => {
+      const partnerId = m2oId(row.partner_id);
+      if (partnerId == null || typeof row.date !== "string") return [];
+      return [{ partnerId, partnerName: m2oName(row.partner_id) ?? "", ref: row.move_name || "", date: row.date, due: typeof row.date_maturity === "string" ? row.date_maturity : row.date, residual: Number(row.amount_residual) || 0 }];
+    });
+  }, { staleMs: 6 * 60 * MINUTE });
+}
+
+/** Receipts booked on the rep's customers' accounts since `from` (credits on the receivable account from payments / entries). */
+export function getCustomerReceipts(repId: number, from: string): Promise<CustomerReceipt[]> {
+  return cached(`customer-receipts:${repId}:${from}`, 30 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    if (!catalog.customerAccountIds.length) return [];
+    const rows = await searchReadAll<ReceiptRow>(
+      "account.move.line",
+      [
+        ["account_id", "in", catalog.customerAccountIds],
+        ["parent_state", "=", "posted"],
+        ["move_id.move_type", "=", "entry"],
+        ["balance", "<", 0],
+        ["date", ">=", from],
+        ["partner_id", "not in", icList(catalog)],
+        ["partner_id.user_id", "=", repId],
+      ],
+      ["id", "partner_id", "date", "balance"],
+    );
+    return rows.flatMap((row) => {
+      const partnerId = m2oId(row.partner_id);
+      return partnerId == null || typeof row.date !== "string" ? [] : [{ partnerId, date: row.date, amount: -(Number(row.balance) || 0) }];
+    });
+  }, { staleMs: 6 * 60 * MINUTE });
+}
+
+/** The rep's posted invoices and credit notes since `from`, per customer (commercial partner), net of tax. */
+export function getCustomerInvoices(repId: number, from: string): Promise<CustomerInvoice[]> {
+  return cached(`customer-invoices:${repId}:${from}`, 30 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    const rows = await searchReadAll<InvoiceRow>(
+      "account.move",
+      [
+        ["move_type", "in", ["out_invoice", "out_refund"]],
+        ["state", "=", "posted"],
+        ["invoice_date", ">=", from],
+        ["sales_rep_id", "=", repId],
+        ["partner_id", "not in", icList(catalog)],
+      ],
+      ["id", "commercial_partner_id", "invoice_date", "amount_untaxed_signed"],
+    );
+    return rows.flatMap((row) => {
+      const partnerId = m2oId(row.commercial_partner_id);
+      return partnerId == null || typeof row.invoice_date !== "string"
+        ? []
+        : [{ partnerId, partnerName: m2oName(row.commercial_partner_id) ?? "", date: row.invoice_date, amount: Number(row.amount_untaxed_signed) || 0 }];
+    });
+  }, { staleMs: 6 * 60 * MINUTE });
+}
+
+/** What each of the rep's customers bought per product (product template) since `from`, net of tax. */
+export function getCustomerProducts(repId: number, from: string): Promise<CustomerProductTotal[]> {
+  return cached(`customer-products:${repId}:${from}`, 30 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    const rows = await readGroup(
+      "account.move.line",
+      [
+        ["move_id.move_type", "in", ["out_invoice", "out_refund"]],
+        ["parent_state", "=", "posted"],
+        ["display_type", "=", "product"],
+        ["move_id.sales_rep_id", "=", repId],
+        ["date", ">=", from],
+        ["partner_id", "not in", icList(catalog)],
+      ],
+      ["balance:sum", "quantity:sum"],
+      ["partner_id", "product_id"],
+      { timeoutMs: 110_000 },
+    );
+    const products = await getProducts([...new Set(rows.map((row) => m2oId(row.product_id as Many2one)).filter((id): id is number => id != null))]);
+    const out = new Map<string, CustomerProductTotal>();
+    for (const row of rows) {
+      const partnerId = m2oId(row.partner_id as Many2one);
+      const productId = m2oId(row.product_id as Many2one);
+      if (partnerId == null || productId == null) continue;
+      const product = products.get(productId);
+      const templateId = product?.templateId ?? productId;
+      const id = `${partnerId}:${templateId}`;
+      const entry = out.get(id) ?? { partnerId, templateId, productName: product?.name ?? m2oName(row.product_id as Many2one) ?? "—", code: product?.code ?? null, amount: 0, qty: 0 };
+      entry.amount += -(Number(row.balance) || 0);
+      entry.qty += Number(row.quantity) || 0;
+      out.set(id, entry);
+    }
+    return [...out.values()];
+  }, { staleMs: 6 * 60 * MINUTE });
+}

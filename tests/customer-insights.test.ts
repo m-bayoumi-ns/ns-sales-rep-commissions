@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { collectionPlan, salesOpportunities } from "@/lib/commissions/customer-insights";
+
+const today = "2026-12-08";
+
+describe("collection plan", () => {
+  const items = [
+    { partnerId: 1, partnerName: "A", date: "2026-08-01", due: "2026-08-31", residual: 100_000 }, // 99 days late
+    { partnerId: 1, partnerName: "A", date: "2026-11-20", due: "2026-12-20", residual: 50_000 }, // not due
+    { partnerId: 2, partnerName: "B", date: "2026-11-01", due: "2026-11-20", residual: 80_000 }, // 18 days
+    { partnerId: 2, partnerName: "B", date: "2026-11-25", due: "2026-11-25", residual: -30_000 }, // unused credit
+    { partnerId: 3, partnerName: "C", date: "2026-12-01", due: "2027-01-01", residual: 20_000 }, // not due
+    { partnerId: 4, partnerName: "D", date: "2026-10-01", due: "2026-10-31", residual: 10_000 }, // 38 days
+  ];
+  const receipts = [{ partnerId: 2, date: "2026-11-30", amount: 40_000 }];
+
+  it("ranks by overdue amount weighted by age, after unused credits", () => {
+    const plan = collectionPlan(items, receipts, {}, today);
+    expect(plan.map((row) => row.partnerId)).toEqual([1, 2, 4, 3]);
+    const a = plan[0];
+    expect(a.owed).toBe(150_000);
+    expect(a.overdue).toBe(100_000);
+    expect(a.oldestOverdueDays).toBe(99);
+    expect(a.aging.over90).toBe(100_000);
+    expect(a.aging.notDue).toBe(50_000);
+    expect(a.score).toBe(300_000);
+    expect(a.level).toBe("urgent");
+    const b = plan[1];
+    expect(b.owed).toBe(50_000);
+    expect(b.overdue).toBe(50_000); // 80,000 − the 30,000 credit
+    expect(b.lastReceipt).toEqual({ date: "2026-11-30", amount: 40_000 });
+    expect(plan.find((row) => row.partnerId === 3)?.level).toBe("notDue");
+  });
+
+  it("a promise ahead lowers the priority; a broken promise raises it", () => {
+    const note = (promiseDate: string) => ({ reason: "promised" as const, note: "", promiseDate, updatedAt: today, updatedBy: null });
+    expect(collectionPlan(items, [], { "1": note("2026-12-15") }, today)[0].partnerId).toBe(1);
+    const ahead = collectionPlan(items, [], { "1": note("2026-12-15") }, today).find((row) => row.partnerId === 1)!;
+    expect(ahead.score).toBe(150_000);
+    const broken = collectionPlan(items, [], { "1": note("2026-12-01") }, today).find((row) => row.partnerId === 1)!;
+    expect(broken.brokenPromise).toBe(true);
+    expect(broken.score).toBe(450_000);
+  });
+});
+
+describe("sales opportunities", () => {
+  const monthly = (partnerId: number, name: string, from: string, months: number, amount: number, step = 1) =>
+    Array.from({ length: months }, (_, index) => {
+      const date = new Date(`${from}T00:00:00Z`);
+      date.setUTCMonth(date.getUTCMonth() + index * step);
+      return { partnerId, partnerName: name, date: date.toISOString().slice(0, 10), amount };
+    });
+
+  it("flags a regular customer who went silent, with what to offer", () => {
+    // Bought every month from Dec 2024 to Aug 2026, then nothing.
+    const invoices = [...monthly(1, "Regular", "2024-12-10", 21, 50_000), ...monthly(2, "Steady", "2024-12-15", 24, 20_000)];
+    const products24 = [
+      { partnerId: 1, templateId: 10, productName: "Fabric X", code: "X", amount: 700_000 },
+      { partnerId: 1, templateId: 11, productName: "Fabric Y", code: "Y", amount: 350_000 },
+    ];
+    const products12 = [{ partnerId: 1, templateId: 10, productName: "Fabric X", code: "X", amount: 300_000 }];
+    const result = salesOpportunities(invoices, products24, products12, [], new Set(), today);
+    expect(result.customers).toBe(2);
+    const silent = result.opportunities.find((row) => row.partnerId === 1)!;
+    expect(silent.regular).toBe(true);
+    expect(silent.signals).toContain("silent");
+    expect(silent.signals).toContain("lateForCycle");
+    expect(silent.cycleDays).toBeGreaterThan(28);
+    expect(silent.topProducts[0].name).toBe("Fabric X");
+    expect(silent.stoppedProducts.map((row) => row.name)).toEqual(["Fabric X", "Fabric Y"]);
+    expect(result.opportunities.some((row) => row.partnerId === 2)).toBe(false); // still buying every month
+  });
+
+  it("flags a yearly drop and deprioritises customers to collect from first", () => {
+    const invoices = [...monthly(3, "Dropping", "2024-12-20", 12, 100_000), ...monthly(3, "Dropping", "2025-12-20", 12, 40_000)];
+    const plain = salesOpportunities(invoices, [], [], [], new Set(), today).opportunities[0];
+    expect(plain.signals).toEqual(["yearlyDrop"]);
+    expect(plain.change).toBe(-60);
+    expect(plain.value).toBe(720_000);
+    const held = salesOpportunities(invoices, [], [], [], new Set([3]), today).opportunities[0];
+    expect(held.collectFirst).toBe(true);
+    expect(held.score).toBeCloseTo(plain.score * 0.3);
+  });
+});

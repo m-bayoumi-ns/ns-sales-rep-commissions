@@ -20,6 +20,8 @@ const TARGET_FOLDER = process.env.COMMISSIONS_TARGET_FOLDER || "Wholesales_Targe
 const fileMonth = (month: string) => month.replace("-", "_");
 export const settingsPath = (month: string) => `${SETTINGS_FOLDER}/settings_${fileMonth(month)}.json`;
 export const targetPath = (month: string) => `${TARGET_FOLDER}/target_${fileMonth(month)}.xlsx`;
+/** Sellers' notes on their customers (reason for a late payment, promised date), one file per Odoo salesperson. */
+export const customerNotesPath = (repId: number) => `${SETTINGS_FOLDER}/customer-notes/${repId}.json`;
 
 const LOCAL_ROOT = path.join(process.cwd(), ".data");
 

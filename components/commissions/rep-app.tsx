@@ -39,6 +39,7 @@ import type { Category, CommissionSettings } from "@/lib/commissions/schema";
 import type { MonthClock, RepDetail } from "@/lib/commissions/view";
 import { formatCompactCurrency, formatCurrency, formatMonth, formatNumber, formatPercent, formatRate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { CollectionCustomers, SalesOpportunities } from "./customer-insights";
 import { DailyChart } from "./daily-chart";
 
 type Tab = AppSection;
@@ -552,6 +553,7 @@ function Sales({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
       <div className="web-only">
         <DailyChart points={detail.daily} target={detail.rep.result.totalTarget} closedOrToday={clock.asOf} title={tc("chart.title")} caption={tc("chart.caption")} />
       </div>
+      {mobileView == null && detail.rep.odooUserId ? <SalesOpportunities repKey={detail.rep.key} /> : null}
       {mobileView == null ? (
         <section className="app-only flex flex-col gap-3">
           <h2 className="text-center text-lg font-bold">{t("chooseSalesView")}</h2>
@@ -854,14 +856,18 @@ function Collections({ detail, clock }: { detail: RepDetail; clock: MonthClock }
         <Row icon={<BanknoteIcon aria-hidden className="size-4" />} label={t("treasury")} value={formatNumber(c.manual)} />
         {c.refund ? <Row icon={<CircleMinusIcon aria-hidden className="size-4" />} label={t("refunds")} value={formatNumber(c.refund)} tone="bad" /> : null}
       </Group>
-      <Group title={t("customersOwe")}>
-        <Row
-          icon={<UsersIcon aria-hidden className="size-4" />}
-          label={t("debtToday")}
-          sub={clock.closed ? t("debtClosed") : t("debtSub")}
-          value={detail.rep.receivables == null ? "—" : formatCurrency(detail.rep.receivables, locale)}
-        />
-      </Group>
+      {detail.rep.odooUserId ? (
+        <CollectionCustomers repKey={detail.rep.key} debtToday={detail.rep.receivables == null ? "—" : formatCurrency(detail.rep.receivables, locale)} />
+      ) : (
+        <Group title={t("customersOwe")}>
+          <Row
+            icon={<UsersIcon aria-hidden className="size-4" />}
+            label={t("debtToday")}
+            sub={clock.closed ? t("debtClosed") : t("debtSub")}
+            value={detail.rep.receivables == null ? "—" : formatCurrency(detail.rep.receivables, locale)}
+          />
+        </Group>
+      )}
     </>
   );
 }

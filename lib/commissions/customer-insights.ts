@@ -1,0 +1,236 @@
+/**
+ * Guidance for a seller from their customers' history — pure functions (tested in tests/customer-insights.test.ts).
+ *
+ * Collections: who owes what, how late, and in which order to collect.
+ *   - Overdue = open invoice amounts past their due date (capped by what the customer owes in total, so
+ *     unused credits / payments on account are taken into account).
+ *   - Priority score = Σ overdue amount × age weight: 1–30 days ×1, 31–60 ×1.5, 61–90 ×2, over 90 ×3.
+ *     A promised payment date still ahead lowers the score (×0.5) until that day; a promise that has
+ *     passed raises it (×1.5).
+ *   - Level: "urgent" = overdue more than 60 days, or among the top fifth of the scores; "follow" = some
+ *     amount is overdue; "notDue" = owes but nothing is past due yet.
+ *
+ * Sales: which of the seller's customers to visit, and what to offer them.
+ *   - From 24 months of the seller's invoices: sales in the last 12 months vs the 12 before, the months
+ *     with purchases, the last purchase date and the buying cycle (average days between purchases).
+ *   - "Regular" customer: bought in 4+ of the last 12 months, or buys every ≤ 90 days on average.
+ *   - Signals: no purchase for over 60 days; late for their own cycle (1.5× their usual gap); yearly drop
+ *     (last 12 months at least 20 % below the 12 before).
+ *   - Opportunity value = the bigger of the yearly drop (EGP) and the purchases missed since their last
+ *     one (average month × months beyond their cycle, at most 6). Score = value, ×1.5 for a regular
+ *     customer; ×0.3 when they have debt overdue over 60 days ("collect first" — don't add more credit).
+ *   - Products: their top products in the last 12 months, and products they bought in the 24 months
+ *     but not at all in the last 3 ("stopped buying").
+ */
+
+export const DAY_MS = 86_400_000;
+
+export type CustomerNote = {
+  reason: NoteReason | null;
+  note: string;
+  /** Promised / expected payment date (YYYY-MM-DD). */
+  promiseDate: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+};
+export const NOTE_REASONS = ["promised", "cheque", "dispute", "cashFlow", "unreachable", "other"] as const;
+export type NoteReason = (typeof NOTE_REASONS)[number];
+
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+const round = (value: number) => Math.round(value * 100) / 100;
+
+// ---------------------------------------------------------------- collections
+export type AgingBuckets = { notDue: number; d30: number; d60: number; d90: number; over90: number };
+export type CollectionLevel = "urgent" | "follow" | "notDue";
+
+export type CollectionCustomer = {
+  partnerId: number;
+  name: string;
+  /** Owed in total today (open invoices − unused credits). */
+  owed: number;
+  overdue: number;
+  /** Days since the oldest overdue invoice fell due. */
+  oldestOverdueDays: number;
+  aging: AgingBuckets;
+  openInvoices: number;
+  lastReceipt: { date: string; amount: number } | null;
+  /** Received from them in the last 90 days. */
+  received90: number;
+  score: number;
+  level: CollectionLevel;
+  note: CustomerNote | null;
+  /** The promised date has passed and the amount is still overdue. */
+  brokenPromise: boolean;
+};
+
+const ageWeight = (days: number) => (days > 90 ? 3 : days > 60 ? 2 : days > 30 ? 1.5 : 1);
+
+export function collectionPlan(
+  items: { partnerId: number; partnerName: string; date: string; due: string; residual: number }[],
+  receipts: { partnerId: number; date: string; amount: number }[],
+  notes: Record<string, CustomerNote>,
+  today: string,
+): CollectionCustomer[] {
+  const byPartner = Map.groupBy(items, (item) => item.partnerId);
+  const receiptsBy = Map.groupBy(receipts, (row) => row.partnerId);
+  const out: CollectionCustomer[] = [];
+  for (const [partnerId, rows] of byPartner) {
+    const owed = round(rows.reduce((sum, row) => sum + row.residual, 0));
+    if (owed < 1) continue;
+    // Credits not yet matched to an invoice settle the oldest invoices first.
+    let credit = -rows.filter((row) => row.residual < 0).reduce((sum, row) => sum + row.residual, 0);
+    const invoices = rows.filter((row) => row.residual > 0).sort((a, b) => a.due.localeCompare(b.due));
+    const aging: AgingBuckets = { notDue: 0, d30: 0, d60: 0, d90: 0, over90: 0 };
+    let overdue = 0;
+    let weighted = 0;
+    let oldest = 0;
+    for (const invoice of invoices) {
+      const used = Math.min(credit, invoice.residual);
+      credit -= used;
+      const left = invoice.residual - used;
+      if (left < 0.5) continue;
+      const late = daysBetween(invoice.due, today);
+      if (late <= 0) {
+        aging.notDue += left;
+        continue;
+      }
+      overdue += left;
+      weighted += left * ageWeight(late);
+      oldest = Math.max(oldest, late);
+      if (late > 90) aging.over90 += left;
+      else if (late > 60) aging.d90 += left;
+      else if (late > 30) aging.d60 += left;
+      else aging.d30 += left;
+    }
+    const own = (receiptsBy.get(partnerId) ?? []).sort((a, b) => b.date.localeCompare(a.date));
+    const note = notes[String(partnerId)] ?? null;
+    const promiseAhead = note?.promiseDate != null && note.promiseDate >= today;
+    const brokenPromise = note?.promiseDate != null && note.promiseDate < today && overdue > 0;
+    const score = round(weighted * (promiseAhead ? 0.5 : brokenPromise ? 1.5 : 1));
+    out.push({
+      partnerId,
+      name: rows[0].partnerName,
+      owed,
+      overdue: round(overdue),
+      oldestOverdueDays: oldest,
+      aging: { notDue: round(aging.notDue), d30: round(aging.d30), d60: round(aging.d60), d90: round(aging.d90), over90: round(aging.over90) },
+      openInvoices: invoices.length,
+      lastReceipt: own[0] ? { date: own[0].date, amount: round(own[0].amount) } : null,
+      received90: round(own.filter((row) => daysBetween(row.date, today) <= 90).reduce((sum, row) => sum + row.amount, 0)),
+      score,
+      level: overdue > 0 ? "follow" : "notDue",
+      note,
+      brokenPromise,
+    });
+  }
+  out.sort((a, b) => b.score - a.score || b.owed - a.owed);
+  const scored = out.filter((row) => row.score > 0);
+  const cutoff = scored.length ? scored[Math.max(0, Math.ceil(scored.length / 5) - 1)].score : Infinity;
+  for (const row of out) {
+    if (row.overdue > 0 && (row.oldestOverdueDays > 60 || row.score >= cutoff)) row.level = "urgent";
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- sales
+export type ProductPick = { templateId: number; name: string; code: string | null; amount: number; share: number };
+export type SalesSignal = "silent" | "lateForCycle" | "yearlyDrop";
+
+export type SalesCustomer = {
+  partnerId: number;
+  name: string;
+  last12: number;
+  prev12: number;
+  /** last12 vs prev12, % (null without a previous year). */
+  change: number | null;
+  activeMonths12: number;
+  lastPurchase: string;
+  daysSince: number;
+  /** Average days between purchases (null with fewer than 2 purchases). */
+  cycleDays: number | null;
+  regular: boolean;
+  signals: SalesSignal[];
+  /** Estimated EGP of business to win back. */
+  value: number;
+  score: number;
+  /** Has debt overdue more than 60 days: collect before selling more on credit. */
+  collectFirst: boolean;
+  topProducts: ProductPick[];
+  stoppedProducts: ProductPick[];
+};
+
+export function salesOpportunities(
+  invoices: { partnerId: number; partnerName: string; date: string; amount: number }[],
+  products24: { partnerId: number; templateId: number; productName: string; code: string | null; amount: number }[],
+  products12: { partnerId: number; templateId: number; productName: string; code: string | null; amount: number }[],
+  products3: { partnerId: number; templateId: number; amount: number }[],
+  overdue60: Set<number>,
+  today: string,
+): { opportunities: SalesCustomer[]; regulars: number; customers: number } {
+  const year = (offset: number) => {
+    const date = new Date(`${today}T00:00:00Z`);
+    date.setUTCFullYear(date.getUTCFullYear() - offset);
+    return date.toISOString().slice(0, 10);
+  };
+  const oneYearAgo = year(1);
+  const byPartner = Map.groupBy(invoices, (row) => row.partnerId);
+  const p24 = Map.groupBy(products24, (row) => row.partnerId);
+  const p12 = Map.groupBy(products12, (row) => row.partnerId);
+  const recent = new Set(products3.filter((row) => row.amount > 0).map((row) => `${row.partnerId}:${row.templateId}`));
+  const all: SalesCustomer[] = [];
+  for (const [partnerId, rows] of byPartner) {
+    const sales = rows.filter((row) => row.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+    if (!sales.length) continue;
+    const last12 = round(rows.filter((row) => row.date > oneYearAgo).reduce((sum, row) => sum + row.amount, 0));
+    const prev12 = round(rows.filter((row) => row.date <= oneYearAgo).reduce((sum, row) => sum + row.amount, 0));
+    const days = [...new Set(sales.map((row) => row.date))];
+    const gaps = days.slice(1).map((day, index) => daysBetween(days[index], day));
+    const cycleDays = gaps.length ? Math.round(gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length) : null;
+    const activeMonths12 = new Set(sales.filter((row) => row.date > oneYearAgo).map((row) => row.date.slice(0, 7))).size;
+    const lastPurchase = days[days.length - 1];
+    const daysSince = daysBetween(lastPurchase, today);
+    const regular = activeMonths12 >= 4 || (cycleDays != null && cycleDays <= 90 && days.length >= 3);
+    const signals: SalesSignal[] = [];
+    if (daysSince > 60) signals.push("silent");
+    if (cycleDays != null && daysSince > cycleDays * 1.5 && daysSince > 30) signals.push("lateForCycle");
+    const change = prev12 > 0 ? round(((last12 - prev12) / prev12) * 100) : null;
+    if (change != null && change <= -20) signals.push("yearlyDrop");
+    const monthly = (last12 + prev12) / 24;
+    const monthsLate = Math.min(6, Math.max(0, (daysSince - (cycleDays ?? 30)) / 30));
+    const value = round(Math.max(prev12 - last12, monthly * monthsLate, 0));
+    const collectFirst = overdue60.has(partnerId);
+    const score = round(value * (regular ? 1.5 : 1) * (collectFirst ? 0.3 : 1));
+    const top = (p12.get(partnerId) ?? []).filter((row) => row.amount > 0).sort((a, b) => b.amount - a.amount);
+    const topTotal = top.reduce((sum, row) => sum + row.amount, 0);
+    const pick = (row: { templateId: number; productName: string; code: string | null; amount: number }, total: number): ProductPick => ({
+      templateId: row.templateId,
+      name: row.productName,
+      code: row.code,
+      amount: round(row.amount),
+      share: total > 0 ? round((row.amount / total) * 100) : 0,
+    });
+    const history = (p24.get(partnerId) ?? []).filter((row) => row.amount > 0);
+    const historyTotal = history.reduce((sum, row) => sum + row.amount, 0);
+    const stopped = history.filter((row) => !recent.has(`${partnerId}:${row.templateId}`)).sort((a, b) => b.amount - a.amount);
+    all.push({
+      partnerId,
+      name: sales[sales.length - 1].partnerName || rows[0].partnerName,
+      last12,
+      prev12,
+      change,
+      activeMonths12,
+      lastPurchase,
+      daysSince,
+      cycleDays,
+      regular,
+      signals,
+      value,
+      score,
+      collectFirst,
+      topProducts: top.slice(0, 5).map((row) => pick(row, topTotal)),
+      stoppedProducts: stopped.slice(0, 5).map((row) => pick(row, historyTotal)),
+    });
+  }
+  const opportunities = all.filter((row) => row.signals.length > 0 && row.value > 0).sort((a, b) => b.score - a.score || b.value - a.value);
+  return { opportunities, regulars: all.filter((row) => row.regular).length, customers: all.length };
+}
