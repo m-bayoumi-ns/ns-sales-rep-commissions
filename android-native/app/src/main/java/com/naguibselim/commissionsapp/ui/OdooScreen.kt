@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
@@ -51,11 +52,13 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +82,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * "Odoo" section: our own screen (tiles, top bar, colours) around the seller's own Odoo portal.
@@ -106,6 +115,10 @@ fun OdooScreen(onExit: () -> Unit) {
     var baseUrl by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var openTile by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val signedOutText = tr("خرجت من أودو", "Signed out of Odoo")
 
     LaunchedEffect(api) {
         val url = api?.fetchOdooPortalUrl()
@@ -125,6 +138,23 @@ fun OdooScreen(onExit: () -> Unit) {
     }
 
     BackHandler(onBack = onExit)
+    if (confirmLogout && base != null) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text(tr("خروج من أودو؟", "Sign out of Odoo?")) },
+            text = { Text(tr("هتحتاج تدخل بيوزر أودو وكلمة السر تاني المرة الجاية.", "You'll need your Odoo user and password again next time.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    scope.launch {
+                        signOutOfOdoo(base)
+                        Toast.makeText(context, signedOutText, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(tr("خروج", "Sign out"), color = c.destructive) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("إلغاء", "Cancel")) } }
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -135,7 +165,14 @@ fun OdooScreen(onExit: () -> Unit) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(tr("أودو", "Odoo"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.foreground)
-                Text(tr("بيوزر أودو بتاعك — زي المتصفح بالظبط", "With your own Odoo user — just like the browser"), fontSize = 12.sp, color = c.mutedForeground)
+                Text(tr("بيوزر أودو بتاعك", "With your Odoo user"), fontSize = 12.sp, color = c.mutedForeground)
+            }
+            if (base != null) {
+                TextButton(onClick = { confirmLogout = true }) {
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = c.destructive, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(tr("خروج من أودو", "Sign out of Odoo"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.destructive)
+                }
             }
         }
         when {
@@ -292,6 +329,25 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
     }
 }
 
+/** Ends the seller's Odoo session (on Odoo too) and forgets it on this phone. */
+private suspend fun signOutOfOdoo(base: String) {
+    val cookies = CookieManager.getInstance().getCookie(base)
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL("$base/web/session/logout").openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                if (!cookies.isNullOrBlank()) setRequestProperty("Cookie", cookies)
+            }
+            connection.responseCode
+            connection.disconnect()
+        }
+    }
+    CookieManager.getInstance().removeAllCookies(null)
+    CookieManager.getInstance().flush()
+}
+
 private fun openExternal(context: Context, url: String) {
     try {
         val intent = if (url.startsWith("intent:")) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -353,6 +409,19 @@ a{color:var(--ns-brown);}
 .pagination .active .page-link{background:var(--ns-brown)!important;border-color:var(--ns-brown)!important;color:#fff!important;}
 .o_login_auth,.oe_login_form,.oe_signup_form{max-width:420px;margin:24px auto!important;background:#fff;border:1px solid var(--ns-border);border-radius:20px;padding:24px!important;}
 .oe_login_form .btn-primary{width:100%;}
+.table-responsive:has(table.ns-cards),.o_portal_my_doc_table:has(table.ns-cards){border:0!important;background:transparent!important;overflow:visible!important;}
+table.ns-cards.ns-cards{display:block!important;width:100%!important;border:0!important;background:transparent!important;margin:0!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important;}
+table.ns-cards thead{display:none!important;}
+table.ns-cards tbody,table.ns-cards tfoot{display:block!important;width:100%!important;}
+table.ns-cards tr{display:block!important;background:#fff!important;border:1px solid var(--ns-border)!important;border-radius:16px!important;margin:0 0 12px!important;padding:4px 14px!important;box-shadow:0 1px 2px rgba(31,26,22,.04);}
+table.ns-cards tr.ns-group{background:transparent!important;border:0!important;box-shadow:none!important;padding:10px 2px 4px!important;}
+table.ns-cards tr.ns-group td,table.ns-cards tr.ns-group th{display:block!important;border:0!important;padding:0!important;font-weight:700;font-size:1rem;background:transparent!important;}
+table.ns-cards td{display:flex!important;justify-content:space-between;align-items:flex-start;gap:12px;width:auto!important;border:0!important;border-bottom:1px solid #F1ECE6!important;padding:10px 0!important;text-align:end!important;background:transparent!important;white-space:normal!important;}
+table.ns-cards tr td:last-child{border-bottom:0!important;}
+table.ns-cards td::before{content:attr(data-label);flex:0 0 38%;text-align:start;color:var(--ns-muted);font-size:.8rem;font-weight:600;}
+table.ns-cards td.ns-nolabel{justify-content:flex-start;}
+table.ns-cards td.ns-nolabel::before{display:none;}
+table.ns-cards td:empty{display:none!important;}
 """
 
     /** Adds our stylesheet as early as possible (at document start), and again if Odoo re-renders the head. */
@@ -365,8 +434,43 @@ a{color:var(--ns-brown);}
             var s=document.createElement('style'); s.id='ns-skin'; s.textContent=`$css`;
             (document.head||document.documentElement).appendChild(s);
           }
+          // Tables become cards: each row a card, each column's title next to its value (easier to read on a phone).
+          function cardify(){
+            var tables=document.querySelectorAll('table');
+            for (var t=0;t<tables.length;t++){
+              var table=tables[t];
+              if (table.getAttribute('data-ns-cards')) continue;
+              var heads=table.querySelectorAll('thead th');
+              if (!heads.length) continue;
+              var labels=[];
+              for (var h=0;h<heads.length;h++){
+                var span=heads[h].colSpan||1, text=(heads[h].innerText||'').trim();
+                for (var k=0;k<span;k++) labels.push(k===0?text:'');
+              }
+              table.setAttribute('data-ns-cards','1');
+              table.classList.add('ns-cards');
+              var rows=table.querySelectorAll('tbody tr, tfoot tr');
+              for (var r=0;r<rows.length;r++){
+                var cells=rows[r].children;
+                if (cells.length===1 || (cells.length<=2 && cells[0].colSpan>2)){ rows[r].classList.add('ns-group'); continue; }
+                var col=0;
+                for (var c=0;c<cells.length;c++){
+                  var label=labels[col]||'';
+                  cells[c].setAttribute('data-label',label);
+                  if (!label) cells[c].classList.add('ns-nolabel');
+                  col+=cells[c].colSpan||1;
+                }
+              }
+            }
+          }
           add();
-          document.addEventListener('DOMContentLoaded', add);
+          document.addEventListener('DOMContentLoaded', function(){
+            add(); cardify();
+            var pending=false;
+            new MutationObserver(function(){ if (pending) return; pending=true; setTimeout(function(){ pending=false; cardify(); }, 150); })
+              .observe(document.body, {childList:true, subtree:true});
+          });
+          if (document.readyState!=='loading') cardify();
         })();
         """.trimIndent()
     }
