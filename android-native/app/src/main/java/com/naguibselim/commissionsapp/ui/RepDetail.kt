@@ -1815,7 +1815,7 @@ private fun CollectionsSection(
     val debtToday = if (detail.rep.receivables == null) "—" else Format.currency(detail.rep.receivables, isAr)
     if (detail.rep.odooUserId != null) {
         // Customer by customer: what each owes, how late, who to collect from first, and the seller's notes.
-        CollectionCustomersCard(repKey = detail.rep.key, debtTodayText = debtToday)
+        CollectionCustomersCard(repKey = detail.rep.key, debtToday = detail.rep.receivables, collected = r.collections)
     } else {
         NsGroupCard(title = tr("عملائي", "My customers")) {
             NsListRow(
@@ -1919,13 +1919,6 @@ private fun StatementSection(
     }
     val collectionShare = r.adjustments.find { it.key == "collectionShare" }
 
-    val regimeShortLabel = when (r.regime) {
-        "full" -> tr("النظام الكامل", "Full system")
-        "old" -> tr("النظام القديم", "Old system")
-        "low" -> tr("نسبة منخفضة + Product Category", "Low rate + Product Category")
-        else -> tr("بدون هدف", "No target")
-    }
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1960,20 +1953,6 @@ private fun StatementSection(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = c.foreground
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(c.successSoft)
-                        .border(1.dp, c.success.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = regimeShortLabel,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.success
                     )
                 }
             }

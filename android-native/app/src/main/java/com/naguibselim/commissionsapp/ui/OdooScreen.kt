@@ -129,7 +129,7 @@ fun OdooScreen(onExit: () -> Unit) {
     var unread by remember { mutableStateOf(0) }
     LaunchedEffect(baseUrl, openTile) {
         val b = baseUrl
-        if (b != null && openTile == null) unread = unreadAnnouncements(b)
+        if (b != null && openTile == null) unread = unreadAnnouncements(context, b)
     }
 
     val tile = TILES.firstOrNull { it.path == openTile }
@@ -316,6 +316,7 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
+                            markAnnouncementSeen(ctx, url)
                             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(OdooSkin.script, null)
                             CookieManager.getInstance().flush()
                         }
@@ -348,31 +349,62 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
     }
 }
 
+/** A portal page as the seller sees it (their own Odoo session), following Odoo's redirects such as /my → /ar/my. */
+private fun portalPage(base: String, path: String, cookies: String): String? {
+    var url = URL(base + path)
+    repeat(4) {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("Cookie", cookies)
+        }
+        try {
+            when (connection.responseCode) {
+                200 -> return connection.inputStream.bufferedReader().use { it.readText() }
+                in 300..399 -> {
+                    val next = URL(url, connection.getHeaderField("Location") ?: return null)
+                    if (next.host != url.host || next.path.contains("/web/login")) return null
+                    url = next
+                }
+                else -> return null
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+    return null
+}
+
+private const val SEEN_PREFS = "odoo_announcements"
+
+/** The app remembers which announcements the seller opened (used when Odoo doesn't show its own unread count). */
+private fun markAnnouncementSeen(context: Context, url: String?) {
+    val id = url?.let { Regex("/my/announcements/(\\d+)").find(it)?.groupValues?.get(1) } ?: return
+    val prefs = context.getSharedPreferences(SEEN_PREFS, Context.MODE_PRIVATE)
+    prefs.edit().putStringSet("seen", (prefs.getStringSet("seen", emptySet()) ?: emptySet()) + id).apply()
+}
+
 /**
- * How many announcements the seller hasn't read: Odoo shows it in a banner on the portal home (a bell + a number).
- * Read with the seller's own Odoo session (a plain page load); 0 when not signed in yet.
+ * Unread announcements. Odoo's own count first (its banner "You have N new announcements", which we hide on
+ * the pages); otherwise the announcements in the seller's list that they haven't opened in the app. 0 when
+ * not signed in to Odoo yet.
  */
-private suspend fun unreadAnnouncements(base: String): Int {
+private suspend fun unreadAnnouncements(context: Context, base: String): Int {
     val cookies = CookieManager.getInstance().getCookie(base)
     if (cookies.isNullOrBlank()) return 0
     return withContext(Dispatchers.IO) {
         runCatching {
-            val connection = (URL("$base/my").openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                setRequestProperty("Cookie", cookies)
+            val text = { html: String -> html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ") }
+            val banner = Regex("(\\d+)\\s+(?:new\\s+)?(?:إعلان|announcement)", RegexOption.IGNORE_CASE)
+            for (path in listOf("/my", "/my/crm_leads")) {
+                val page = portalPage(base, path, cookies) ?: continue
+                banner.find(text(page))?.groupValues?.get(1)?.toIntOrNull()?.let { return@runCatching it }
             }
-            try {
-                if (connection.responseCode != 200) return@runCatching 0
-                val html = connection.inputStream.bufferedReader().use { it.readText() }
-                val bell = html.indexOf("fa-bell")
-                if (bell < 0) return@runCatching 0
-                val text = html.substring(bell, minOf(html.length, bell + 800)).replace(Regex("<[^>]*>"), " ")
-                Regex("\\d+").find(text)?.value?.toIntOrNull() ?: 0
-            } finally {
-                connection.disconnect()
-            }
+            val list = portalPage(base, ANNOUNCEMENTS, cookies) ?: return@runCatching 0
+            val ids = Regex("/my/announcements/(\\d+)").findAll(list).map { it.groupValues[1] }.toSet()
+            val seen = context.getSharedPreferences(SEEN_PREFS, Context.MODE_PRIVATE).getStringSet("seen", emptySet()) ?: emptySet()
+            (ids - seen).size
         }.getOrDefault(0)
     }
 }

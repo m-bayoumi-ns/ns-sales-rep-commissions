@@ -13,7 +13,8 @@
  * Sales: which of the seller's customers to visit, and what to offer them.
  *   - From 24 months of the seller's invoices: sales in the last 12 months vs the 12 before, the months
  *     with purchases, the last purchase date and the buying cycle (average days between purchases).
- *   - "Regular" customer: bought in 4+ of the last 12 months, or buys every ≤ 90 days on average.
+ *   - "Regular" customer (judged on the last 12 months only): bought in 4+ of those months, or 3+ times in them
+ *     every ≤ 90 days on average. Someone who bought often long ago but not in the last year is not regular.
  *   - Signals: no purchase for over 60 days; late for their own cycle (1.5× their usual gap); yearly drop
  *     (last 12 months at least 20 % below the 12 before).
  *   - Opportunity value = the bigger of the yearly drop (EGP) and the purchases missed since their last
@@ -189,7 +190,10 @@ export function salesOpportunities(
     const activeMonths12 = new Set(sales.filter((row) => row.date > oneYearAgo).map((row) => row.date.slice(0, 7))).size;
     const lastPurchase = days[days.length - 1];
     const daysSince = daysBetween(lastPurchase, today);
-    const regular = activeMonths12 >= 4 || (cycleDays != null && cycleDays <= 90 && days.length >= 3);
+    const days12 = days.filter((day) => day > oneYearAgo);
+    const gaps12 = days12.slice(1).map((day, index) => daysBetween(days12[index], day));
+    const cycle12 = gaps12.length ? gaps12.reduce((sum, gap) => sum + gap, 0) / gaps12.length : null;
+    const regular = activeMonths12 >= 4 || (days12.length >= 3 && cycle12 != null && cycle12 <= 90);
     const signals: SalesSignal[] = [];
     if (daysSince > 60) signals.push("silent");
     if (cycleDays != null && daysSince > cycleDays * 1.5 && daysSince > 30) signals.push("lateForCycle");

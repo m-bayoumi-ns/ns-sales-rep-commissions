@@ -30,6 +30,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,6 +199,15 @@ private fun shortDate(iso: String?, isAr: Boolean): String {
 
 private fun whole(value: Double) = Format.number(Math.round(value).toDouble())
 
+// ---------------------------------------------------------------- palette
+private val Orange = Color(0xFFEA580C)
+private val Red = Color(0xFFDC2626)
+private val Green = Color(0xFF16A34A)
+private val Teal = Color(0xFF0D9488)
+private val Blue = Color(0xFF2563EB)
+private val Purple = Color(0xFF7C3AED)
+private val Amber = Color(0xFFD97706)
+
 // ---------------------------------------------------------------- shared bits
 @Composable
 private fun Chip(text: String, fg: Color, bg: Color) {
@@ -206,13 +217,19 @@ private fun Chip(text: String, fg: Color, bg: Color) {
 }
 
 @Composable
-private fun StatBox(label: String, value: String, bad: Boolean = false, modifier: Modifier = Modifier) {
-    val c = LocalNsColors.current
-    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = c.card, border = BorderStroke(1.dp, c.border)) {
+private fun StatBox(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = accent.copy(alpha = 0.08f), border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(text = label, fontSize = 10.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LtrText(text = value, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (bad) c.destructive else c.foreground)
+            Text(text = label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LtrText(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = accent)
         }
+    }
+}
+
+@Composable
+private fun RankBadge(rank: Int, accent: Color) {
+    Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+        Text(rank.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accent)
     }
 }
 
@@ -261,9 +278,9 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 }
 
 // ---------------------------------------------------------------- collections
-/** "They owe today", customer by customer: what each owes, how late, the order to collect, and the seller's notes. */
+/** "My customers' debts", customer by customer: what each owes, how late, the order to collect, and the seller's notes. */
 @Composable
-fun CollectionCustomersCard(repKey: String, debtTodayText: String) {
+fun CollectionCustomersCard(repKey: String, debtToday: Double?, collected: Double) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val api = LocalApiClient.current ?: return
@@ -288,24 +305,63 @@ fun CollectionCustomersCard(repKey: String, debtTodayText: String) {
         loading = false
     }
 
-    NsGroupCard(title = tr("عملائي", "My customers")) {
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val rate = if (debtToday != null && debtToday > 0) collected / debtToday * 100 else null
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, Orange.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .background(Brush.linearGradient(listOf(Orange.copy(alpha = 0.10f), Red.copy(alpha = 0.04f))))
+                .clickable { open = !open }
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                Icon(LucideIcons.Users, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Orange, Red))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(LucideIcons.Users, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr("مديونيات عملائي", "My customers' debts"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.foreground)
+                    Text(
+                        if (open) tr("دوس تخفي القائمة", "Tap to hide the list") else tr("دوس تشوف كل عميل وتحصّل من مين الأول", "Tap to see each customer and who to collect from first"),
+                        fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = Orange, modifier = Modifier.size(20.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(tr("مديونية العملاء النهارده", "They owe today"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.foreground)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr("إجمالي المديونية النهارده", "Owed today"), fontSize = 11.sp, color = c.mutedForeground)
+                    LtrText(
+                        text = if (debtToday == null) "—" else Format.currency(debtToday, isAr),
+                        fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Orange
+                    )
+                }
+                if (rate != null) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(tr("نسبة التحصيل", "Collected"), fontSize = 11.sp, color = c.mutedForeground)
+                        LtrText(text = "${Format.number(Math.round(rate * 10) / 10.0)}%", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Green)
+                    }
+                }
+            }
+            if (rate != null) {
+                LinearProgressIndicator(
+                    progress = { (rate / 100).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                    color = Green,
+                    trackColor = Orange.copy(alpha = 0.15f)
+                )
                 Text(
-                    if (open) tr("دوس تخفي القائمة", "Tap to hide the list") else tr("دوس تشوف كل عميل وتحصّل من مين الأول", "Tap to see each customer and who to collect from first"),
-                    fontSize = 11.5.sp, color = c.mutedForeground
+                    tr("حصّلت ${whole(collected)} الشهر ده من إجمالي مديونية ${whole(debtToday ?: 0.0)}", "Collected ${whole(collected)} this month of ${whole(debtToday ?: 0.0)} owed in total"),
+                    fontSize = 11.sp, color = c.mutedForeground
                 )
             }
-            LtrText(text = debtTodayText, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(18.dp))
         }
     }
 
@@ -318,12 +374,12 @@ fun CollectionCustomersCard(repKey: String, debtTodayText: String) {
         }
         if (list != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatBox(tr("إجمالي المديونية", "Owed in total"), whole(list.sumOf { it.owed }), modifier = Modifier.weight(1f))
-                StatBox(tr("المتأخر", "Overdue"), whole(list.sumOf { it.overdue }), bad = true, modifier = Modifier.weight(1f))
+                StatBox(tr("إجمالي المديونية", "Owed in total"), whole(list.sumOf { it.owed }), Blue, modifier = Modifier.weight(1f))
+                StatBox(tr("المتأخر", "Overdue"), whole(list.sumOf { it.overdue }), Red, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatBox(tr("عملاء متأخرين", "Late customers"), list.count { it.overdue > 0 }.toString(), modifier = Modifier.weight(1f))
-                StatBox(tr("عاجل", "Urgent"), list.count { it.level == "urgent" }.toString(), bad = true, modifier = Modifier.weight(1f))
+                StatBox(tr("عملاء متأخرين", "Late customers"), list.count { it.overdue > 0 }.toString(), Orange, modifier = Modifier.weight(1f))
+                StatBox(tr("عاجل", "Urgent"), list.count { it.level == "urgent" }.toString(), Purple, modifier = Modifier.weight(1f))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("overdue" to tr("المتأخرين", "Late"), "urgent" to tr("العاجل", "Urgent"), "all" to tr("الكل", "All")).forEach { (key, label) ->
@@ -403,9 +459,7 @@ private fun CollectionRow(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(c.muted), contentAlignment = Alignment.Center) {
-                Text(rank.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = c.mutedForeground)
-            }
+            RankBadge(rank, when (row.level) { "urgent" -> Red; "follow" -> Orange; else -> Green })
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -574,20 +628,24 @@ fun SalesOpportunitiesCard(repKey: String) {
         loading = false
     }
 
-    Surface(shape = RoundedCornerShape(16.dp), color = c.primary.copy(alpha = 0.06f), border = BorderStroke(1.dp, c.primary.copy(alpha = 0.3f)), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = Teal, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(Teal, Blue)))
+                .clickable { open = !open }
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(c.primary), contentAlignment = Alignment.Center) {
-                Icon(LucideIcons.Target, contentDescription = null, tint = c.primaryForeground, modifier = Modifier.size(16.dp))
+            Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(LucideIcons.Target, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(tr("عملاء تقدر تبيعلهم", "Customers you can sell to"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
-                Text(tr("مين بطّل يشتري، مين اتأخر عن طلبه، ومين نازل عن السنة اللي فاتت — وتعرض عليهم إيه", "Who stopped buying, who's late, who's down on last year — and what to offer"), fontSize = 11.5.sp, color = c.mutedForeground)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tr("عملاء تقدر تبيعلهم", "Customers you can sell to"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(tr("بطّلوا يشتروا · متأخرين عن طلبهم · نازلين عن السنة اللي فاتت", "Stopped buying · late for their order · down on last year"), fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.85f))
             }
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(18.dp))
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
     if (!open) return
@@ -600,9 +658,9 @@ fun SalesOpportunitiesCard(repKey: String) {
         if (json != null) {
             val rows = remember(json) { parseSales(json) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatBox(tr("العملاء (24 شهر)", "Customers (24 m)"), json.optInt("customers").toString(), modifier = Modifier.weight(1f))
-                StatBox(tr("منتظمين", "Regular"), json.optInt("regulars").toString(), modifier = Modifier.weight(1f))
-                StatBox(tr("محتاجين زيارة", "To visit"), rows.size.toString(), modifier = Modifier.weight(1f))
+                StatBox(tr("كل العملاء", "Customers"), json.optInt("customers").toString(), Blue, modifier = Modifier.weight(1f))
+                StatBox(tr("منتظمين", "Regular"), json.optInt("regulars").toString(), Green, modifier = Modifier.weight(1f))
+                StatBox(tr("محتاجين زيارة", "To visit"), rows.size.toString(), Orange, modifier = Modifier.weight(1f))
                 IconButton(onClick = { reloadTick++ }, enabled = !loading) {
                     Icon(Icons.Outlined.Refresh, contentDescription = tr("تحديث", "Refresh"), tint = c.mutedForeground)
                 }
@@ -624,7 +682,7 @@ fun SalesOpportunitiesCard(repKey: String) {
             HowItWorks(
                 listOf(
                     tr("من أودو: فواتيرك ومرتجعاتك آخر 24 شهر (من غير الضريبة)، عميل عميل.", "From Odoo: your invoices and credit notes of the last 24 months (net of tax), customer by customer."),
-                    tr("المنتظم = اشترى في 4 شهور أو أكتر من آخر 12، أو بيشتري كل 90 يوم أو أقل. دورته = متوسط الأيام بين مرات شرائه.", "Regular = bought in 4+ of the last 12 months, or every 90 days or less. Their cycle = average days between purchases."),
+                    tr("المنتظم = في آخر 12 شهر: اشترى في 4 شهور أو أكتر، أو 3 مرات أو أكتر كل 90 يوم أو أقل. اللي مااشتراش السنة دي مش منتظم. دورته = متوسط الأيام بين مرات شرائه.", "Regular = in the last 12 months: bought in 4+ months, or 3+ times every 90 days or less. No purchase this year → not regular. Their cycle = average days between purchases."),
                     tr("بيظهر لو: مااشتراش أكتر من 60 يوم، أو اتأخر عن دورته (أكتر من 1.5 مرة)، أو آخر 12 شهر أقل 20% أو أكتر من الـ 12 اللي قبلهم.", "Shows up when: no purchase for 60+ days, late for their cycle (over 1.5×), or the last 12 months are 20%+ below the 12 before."),
                     tr("\"تقدر ترجّع\" = الأكبر من: النزول عن السنة اللي فاتت، أو متوسط شهره × الشهور اللي اتأخرها بعد دورته (بحد أقصى 6).", "\"To win back\" = the bigger of the drop on last year, or their average month × months late beyond their cycle (max 6)."),
                     tr("الترتيب = المبلغ ده، ×1.5 للمنتظم. اللي عليه مديونية متأخرة أكتر من 60 يوم ×0.3 ويظهر عليه \"حصّل قبل ما تبيع بالآجل\".", "Order = that amount, ×1.5 for a regular. Debt late over 60 days → ×0.3 and \"Collect before selling on credit\"."),
@@ -641,20 +699,17 @@ private fun SalesRow(row: SalesCustomer, rank: Int, open: Boolean, onToggle: () 
     val c = LocalNsColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(c.muted), contentAlignment = Alignment.Center) {
-                Text(rank.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = c.mutedForeground)
-            }
+            RankBadge(rank, Teal)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (row.regular) Chip(tr("منتظم", "Regular"), c.primary, c.accent)
+                    if (row.regular) Chip(tr("منتظم", "Regular"), Green, Green.copy(alpha = 0.12f))
                     row.signals.forEach { signal ->
-                        val text = when (signal) {
-                            "silent" -> tr("مااشتراش من ${row.daysSince} يوم", "No purchase for ${row.daysSince} days")
-                            "lateForCycle" -> tr("متأخر عن طلبه المعتاد", "Late for their usual order")
-                            else -> tr("نازل ${whole(kotlin.math.abs(row.change ?: 0.0))}% عن السنة اللي فاتت", "Down ${whole(kotlin.math.abs(row.change ?: 0.0))}% on last year")
+                        when (signal) {
+                            "silent" -> Chip(tr("مااشتراش من ${row.daysSince} يوم", "No purchase for ${row.daysSince} days"), Red, Red.copy(alpha = 0.10f))
+                            "lateForCycle" -> Chip(tr("متأخر عن طلبه المعتاد", "Late for their usual order"), Amber, Amber.copy(alpha = 0.12f))
+                            else -> Chip(tr("نازل ${whole(kotlin.math.abs(row.change ?: 0.0))}% عن السنة اللي فاتت", "Down ${whole(kotlin.math.abs(row.change ?: 0.0))}% on last year"), Purple, Purple.copy(alpha = 0.10f))
                         }
-                        Chip(text, c.warning, c.warningSoft)
                     }
                     if (row.collectFirst) {
                         Row(modifier = Modifier.clip(CircleShape).background(c.destructiveSoft).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -666,7 +721,10 @@ private fun SalesRow(row: SalesCustomer, rank: Int, open: Boolean, onToggle: () 
                 }
                 Text(
                     tr("آخر شراء ${shortDate(row.lastPurchase, true)} (من ${row.daysSince} يوم)", "Last bought ${shortDate(row.lastPurchase, false)} (${row.daysSince} days ago)") +
-                        (row.cycleDays?.let { tr(" · بيشتري عادةً كل ~$it يوم", " · usually every ~$it days") } ?: "") +
+                        (row.cycleDays?.let {
+                            if (row.activeMonths12 > 0) tr(" · بيشتري عادةً كل ~$it يوم", " · usually every ~$it days")
+                            else tr(" · كان بيشتري كل ~$it يوم", " · used to buy every ~$it days")
+                        } ?: "") +
                         tr(" · اشترى في ${row.activeMonths12} من آخر 12 شهر", " · bought in ${row.activeMonths12} of the last 12 months"),
                     fontSize = 11.sp, color = c.mutedForeground
                 )
@@ -674,7 +732,7 @@ private fun SalesRow(row: SalesCustomer, rank: Int, open: Boolean, onToggle: () 
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(tr("تقدر ترجّع", "To win back"), fontSize = 10.sp, color = c.mutedForeground)
-                LtrText(whole(row.value), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = c.primary)
+                LtrText(whole(row.value), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Green)
             }
         }
         if (open) {

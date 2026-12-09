@@ -71,6 +71,15 @@ describe("sales opportunities", () => {
     expect(result.opportunities.some((row) => row.partnerId === 2)).toBe(false); // still buying every month
   });
 
+  it("doesn't call a customer regular who bought often but not in the last year", () => {
+    const invoices = monthly(4, "Gone", "2025-09-01", 3, 30_000).map((row, index) => ({ ...row, date: `2025-09-${String(1 + index * 9).padStart(2, "0")}` }));
+    const gone = salesOpportunities(invoices, [], [], [], new Set(), today).opportunities[0];
+    expect(gone.cycleDays).toBe(9);
+    expect(gone.activeMonths12).toBe(0);
+    expect(gone.regular).toBe(false);
+    expect(gone.signals).toContain("silent");
+  });
+
   it("flags a yearly drop and deprioritises customers to collect from first", () => {
     const invoices = [...monthly(3, "Dropping", "2024-12-20", 12, 100_000), ...monthly(3, "Dropping", "2025-12-20", 12, 40_000)];
     const plain = salesOpportunities(invoices, [], [], [], new Set(), today).opportunities[0];

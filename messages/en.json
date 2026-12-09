@@ -1161,7 +1161,7 @@
   },
   "insights": {
     "customersOwe": "My customers",
-    "debtToday": "They owe today",
+    "debtToday": "My customers' debts",
     "openList": "Tap to see each customer: what they owe, how late, and who to collect from first",
     "hideList": "Tap to hide the list",
     "loadingDebts": "Loading your customers' debts…",
@@ -1244,7 +1244,7 @@
     "noTopProducts": "No purchases in the last 12 months.",
     "noStopped": "Still buying all their usual products.",
     "howSales1": "From Odoo, your posted invoices and credit notes of the last 24 months (net of tax), customer by customer.",
-    "howSales2": "Regular buyer = bought in 4 or more of the last 12 months, or buys every 90 days or less on average. Their usual cycle = the average days between their purchase dates.",
+    "howSales2": "Regular buyer = in the last 12 months: bought in 4 or more months, or 3+ times every 90 days or less on average. Someone who bought often long ago but not this year isn't regular. Their usual cycle = the average days between their purchase dates.",
     "howSales3": "A customer shows up when: no purchase for over 60 days; or late for their own cycle (more than 1.5× their usual gap); or the last 12 months are 20% or more below the 12 before.",
     "howSales4": "To win back = the bigger of: the drop on last year (EGP), or their average month × the months they're late beyond their cycle (at most 6).",
     "howSales5": "Order = that amount, ×1.5 for a regular buyer. Customers with debt late over 60 days drop down (×0.3) and get \"Collect before selling on credit\" — collect first, then sell.",
