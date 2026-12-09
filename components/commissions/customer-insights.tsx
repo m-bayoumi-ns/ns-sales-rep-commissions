@@ -250,7 +250,7 @@ function CollectionRow({
       </button>
       {open ? (
         <div className="flex flex-col gap-3 border-t bg-muted/30 px-4 py-3">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
+          <dl className="flex max-w-sm flex-col gap-1.5 text-xs">
             {(
               [
                 ["notDue", row.aging.notDue],
