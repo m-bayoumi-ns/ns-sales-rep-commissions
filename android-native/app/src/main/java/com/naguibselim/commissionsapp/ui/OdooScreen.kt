@@ -51,7 +51,6 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -93,18 +93,19 @@ import java.net.URL
  * The seller signs in to Odoo with their Odoo user inside the app — like a browser; everything they create
  * (tickets, leads…) is done by them in Odoo. The portal pages are re-skinned with our look (OdooSkin).
  */
-private data class OdooTile(val path: String, val icon: ImageVector, val ar: String, val en: String, val subAr: String, val subEn: String)
+private data class OdooTile(val path: String, val icon: ImageVector, val color: Color, val ar: String, val en: String, val subAr: String, val subEn: String)
+
+private const val ANNOUNCEMENTS = "/my/announcements"
 
 private val TILES = listOf(
-    OdooTile("/my/tickets/new", Icons.Outlined.AddCircleOutline, "تذكرة جديدة", "New ticket", "اطلب أو اسأل أي قسم", "Ask or request from any team"),
-    OdooTile("/my/tickets", Icons.Outlined.ConfirmationNumber, "تذاكري", "My tickets", "تابع تذاكرك وردودها", "Follow your tickets and replies"),
-    OdooTile("/my/crm_leads", Icons.Outlined.Assignment, "الليدز والأوردرات", "Leads & orders", "مرحلة كل أوردر", "Where each order stands"),
-    OdooTile("/my/product_search", Icons.Outlined.Inventory2, "توفر الأصناف", "Product availability", "الكمية في المخازن والسعر", "Stock by warehouse and price"),
-    OdooTile("/my/product_search_template", Icons.Outlined.Palette, "ألوان الصنف", "Product colours", "كل ألوان الصنف في مخزن", "All colours in one warehouse"),
-    OdooTile("/my/partner_ledger", Icons.Outlined.ReceiptLong, "كشف حساب عميل", "Customer statement", "رصيد وحركة العميل", "Customer balance and entries"),
-    OdooTile("/my/announcements", Icons.Outlined.Campaign, "التعاميم", "Announcements", "رسائل الإدارة والعروض", "Management messages and offers"),
-    OdooTile("/my/activities", Icons.Outlined.TaskAlt, "المهام", "Activities", "المطلوب منك", "What's assigned to you"),
-    OdooTile("/my", Icons.Outlined.Dashboard, "البوابة كاملة", "Full portal", "كل صفحات أودو بتاعتك", "All your Odoo pages")
+    OdooTile("/my/tickets/new", Icons.Outlined.AddCircleOutline, Color(0xFF2563EB), "تذكرة جديدة", "New ticket", "اطلب أو اسأل أي قسم", "Ask or request from any team"),
+    OdooTile("/my/tickets", Icons.Outlined.ConfirmationNumber, Color(0xFF7C3AED), "تذاكري", "My tickets", "تابع تذاكرك وردودها", "Follow your tickets and replies"),
+    OdooTile("/my/crm_leads", Icons.Outlined.Assignment, Color(0xFF0D9488), "الليدز والأوردرات", "Leads & orders", "مرحلة كل أوردر", "Where each order stands"),
+    OdooTile("/my/product_search", Icons.Outlined.Inventory2, Color(0xFFEA580C), "توفر الأصناف", "Product availability", "الكمية في المخازن والسعر", "Stock by warehouse and price"),
+    OdooTile("/my/product_search_template", Icons.Outlined.Palette, Color(0xFFDB2777), "ألوان الصنف", "Product colours", "كل ألوان الصنف في مخزن", "All colours in one warehouse"),
+    OdooTile("/my/partner_ledger", Icons.Outlined.ReceiptLong, Color(0xFF16A34A), "كشف حساب عميل", "Customer statement", "رصيد وحركة العميل", "Customer balance and entries"),
+    OdooTile("/my/announcements", Icons.Outlined.Campaign, Color(0xFFDC2626), "التعاميم", "Announcements", "رسائل الإدارة والعروض", "Management messages and offers"),
+    OdooTile("/my/activities", Icons.Outlined.TaskAlt, Color(0xFFCA8A04), "المهام", "Activities", "المطلوب منك", "What's assigned to you")
 )
 
 @Composable
@@ -123,6 +124,12 @@ fun OdooScreen(onExit: () -> Unit) {
     LaunchedEffect(api) {
         val url = api?.fetchOdooPortalUrl()
         if (url == null) failed = true else baseUrl = url
+    }
+
+    var unread by remember { mutableStateOf(0) }
+    LaunchedEffect(baseUrl, openTile) {
+        val b = baseUrl
+        if (b != null && openTile == null) unread = unreadAnnouncements(b)
     }
 
     val tile = TILES.firstOrNull { it.path == openTile }
@@ -182,7 +189,7 @@ fun OdooScreen(onExit: () -> Unit) {
                 TILES.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         pair.forEach { item ->
-                            OdooTileCard(item, isAr, Modifier.weight(1f)) { openTile = item.path }
+                            OdooTileCard(item, isAr, if (item.path == ANNOUNCEMENTS) unread else 0, Modifier.weight(1f)) { openTile = item.path }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
@@ -200,7 +207,7 @@ fun OdooScreen(onExit: () -> Unit) {
 }
 
 @Composable
-private fun OdooTileCard(tile: OdooTile, isAr: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
     val c = LocalNsColors.current
     Surface(
         modifier = modifier.aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
@@ -209,8 +216,19 @@ private fun OdooTileCard(tile: OdooTile, isAr: Boolean, modifier: Modifier, onCl
         border = BorderStroke(1.dp, c.border)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                Icon(tile.icon, contentDescription = null, tint = c.primary, modifier = Modifier.size(20.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tile.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                    Icon(tile.icon, contentDescription = null, tint = tile.color, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                if (badge > 0) {
+                    Box(
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFDC2626)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (badge > 99) "99+" else badge.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
             }
             Column {
                 Text(if (isAr) tile.ar else tile.en, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -330,6 +348,35 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
     }
 }
 
+/**
+ * How many announcements the seller hasn't read: Odoo shows it in a banner on the portal home (a bell + a number).
+ * Read with the seller's own Odoo session (a plain page load); 0 when not signed in yet.
+ */
+private suspend fun unreadAnnouncements(base: String): Int {
+    val cookies = CookieManager.getInstance().getCookie(base)
+    if (cookies.isNullOrBlank()) return 0
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL("$base/my").openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                setRequestProperty("Cookie", cookies)
+            }
+            try {
+                if (connection.responseCode != 200) return@runCatching 0
+                val html = connection.inputStream.bufferedReader().use { it.readText() }
+                val bell = html.indexOf("fa-bell")
+                if (bell < 0) return@runCatching 0
+                val text = html.substring(bell, minOf(html.length, bell + 800)).replace(Regex("<[^>]*>"), " ")
+                Regex("\\d+").find(text)?.value?.toIntOrNull() ?: 0
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(0)
+    }
+}
+
 /** Ends the seller's Odoo session (on Odoo too) and forgets it on this phone. */
 private suspend fun signOutOfOdoo(base: String) {
     val cookies = CookieManager.getInstance().getCookie(base)
@@ -428,6 +475,10 @@ main .nav-tabs,main .nav-pills,main .btn-group,main .o_portal_search_panel .drop
 main .nav-tabs::-webkit-scrollbar,main .nav-pills::-webkit-scrollbar,main .btn-group::-webkit-scrollbar{display:none;}
 main .nav-tabs .nav-link,main .nav-pills .nav-link,main .btn-group>.btn,main .btn-group>label.btn{flex:0 0 auto;white-space:nowrap!important;border-radius:999px!important;border:1px solid var(--ns-border)!important;background:#fff!important;color:#1F1A16!important;padding:.45rem .95rem!important;font-size:.84rem!important;font-weight:600!important;margin:0!important;}
 main .nav-link.active,main .btn-group>.btn.active,main .btn-check:checked+.btn{background:var(--ns-brown)!important;color:#fff!important;border-color:var(--ns-brown)!important;}
+main .alert:has(.fa-bell),main .alert:has(a[href*="announcement"]){display:none!important;}
+main .card-header,.ns-head{background:#fff!important;color:#1F1A16!important;border:0!important;border-bottom:1px solid var(--ns-border)!important;text-align:start!important;font-weight:700!important;font-size:1.05rem!important;padding:14px 16px!important;}
+main .card-header *,.ns-head *{color:#1F1A16!important;font-size:inherit!important;text-align:start!important;margin:0!important;}
+.ns-brown{background-color:var(--ns-brown)!important;border-color:var(--ns-brown)!important;color:#fff!important;}
 .table-responsive:has(table.ns-cards),.o_portal_my_doc_table:has(table.ns-cards){border:0!important;background:transparent!important;overflow:visible!important;}
 table.ns-cards.ns-cards{display:block!important;width:100%!important;border:0!important;background:transparent!important;margin:0!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important;}
 table.ns-cards thead{display:none!important;}
@@ -496,14 +547,27 @@ table.ns-cards td:empty{display:none!important;}
               el.style.width='auto';
             }
           }
+          // Odoo's purple: headers become our white card titles, buttons/badges become brown.
+          function recolor(){
+            var all=document.querySelectorAll('main *');
+            for (var i=0;i<all.length;i++){
+              var el=all[i];
+              if (el.classList.contains('ns-head')||el.classList.contains('ns-brown')) continue;
+              var m=getComputedStyle(el).backgroundColor.match(/\d+/g);
+              if (!m) continue;
+              var r=+m[0], g=+m[1], b=+m[2];
+              if (!(r>90&&r<140&&g>50&&g<100&&b>80&&b<130&&r>g+20&&b>g+10)) continue;
+              el.classList.add(el.matches('a,button,.btn,.badge,input')?'ns-brown':'ns-head');
+            }
+          }
           add();
           document.addEventListener('DOMContentLoaded', function(){
-            add(); cardify(); fit();
+            add(); cardify(); recolor(); fit();
             var pending=false;
-            new MutationObserver(function(){ if (pending) return; pending=true; setTimeout(function(){ pending=false; cardify(); fit(); }, 150); })
+            new MutationObserver(function(){ if (pending) return; pending=true; setTimeout(function(){ pending=false; cardify(); recolor(); fit(); }, 150); })
               .observe(document.body, {childList:true, subtree:true});
           });
-          if (document.readyState!=='loading') { cardify(); fit(); }
+          if (document.readyState!=='loading') { cardify(); recolor(); fit(); }
           window.addEventListener('load', fit);
         })();
         """.trimIndent()
