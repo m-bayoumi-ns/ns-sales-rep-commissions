@@ -96,6 +96,7 @@ import com.naguibselim.commissionsapp.ui.CommissionsScreen
 import com.naguibselim.commissionsapp.ui.LocalApiClient
 import com.naguibselim.commissionsapp.ui.LocalNsColors
 import com.naguibselim.commissionsapp.ui.LoginScreen
+import com.naguibselim.commissionsapp.ui.OdooScreen
 import com.naguibselim.commissionsapp.ui.LtrText
 import com.naguibselim.commissionsapp.ui.LucideIcons
 import com.naguibselim.commissionsapp.ui.MainNavDestination
@@ -349,6 +350,7 @@ private fun MainAuthenticatedShell(
                             onOpenAdminAccounts = {
                                 viewModel.navigateTo(MainNavDestination.ADMIN_ACCOUNTS)
                             },
+                            onOpenOdoo = { viewModel.navigateTo(MainNavDestination.ODOO) },
                             onSignOut = { viewModel.signOut() }
                         )
                     }
@@ -389,6 +391,10 @@ private fun MainAuthenticatedShell(
                                 viewModel.saveAdminSettings(settings, mode, userIds, note)
                             }
                         )
+                    }
+
+                    MainNavDestination.ODOO -> CompositionLocalProvider(LocalApiClient provides viewModel.api) {
+                        OdooScreen(onExit = { viewModel.navigateTo(MainNavDestination.COMMISSIONS) })
                     }
 
                     MainNavDestination.ADMIN_ACCOUNTS -> {

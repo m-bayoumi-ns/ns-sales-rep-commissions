@@ -194,6 +194,16 @@ class ApiClient(private val store: SessionStore) {
         }
     }
 
+    /** Address of the Odoo portal the seller signs in to inside the app (their own Odoo user). */
+    suspend fun fetchOdooPortalUrl(): String? = withContext(Dispatchers.IO) {
+        try {
+            val (status, raw) = executeAuthed("/api/app/odoo", "GET")
+            if (status in 200..299) runCatching { JSONObject(raw).optString("url") }.getOrNull()?.ifBlank { null } else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /** Seller guidance (kind = "collections" | "sales") — raw JSON, parsed in ui/CustomerInsights.kt. */
     suspend fun fetchInsight(kind: String, rep: String): ApiResult<JSONObject> = withContext(Dispatchers.IO) {
         try {

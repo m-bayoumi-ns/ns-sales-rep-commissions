@@ -28,7 +28,8 @@ enum class MainNavDestination {
     COMMISSIONS,
     ACCOUNT,
     ADMIN_SETTINGS,
-    ADMIN_ACCOUNTS
+    ADMIN_ACCOUNTS,
+    ODOO
 }
 
 enum class SellerSection(val key: String) {
@@ -148,6 +149,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     loadAdminAccounts()
                 }
             }
+            MainNavDestination.ODOO -> Unit
         }
     }
 
@@ -231,6 +233,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOut() {
+        // The seller's Odoo session from the in-app Odoo section goes with them.
+        runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
         val currentUpdate = _state.value.mandatoryUpdate
         val remember = store.isRememberMe()
         store.clearSession()
