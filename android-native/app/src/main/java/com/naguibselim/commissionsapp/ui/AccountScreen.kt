@@ -669,6 +669,9 @@ fun AccountScreen(
                     }
                 }
 
+                // Odoo portal: sign in / out of Odoo (separate from signing out of the app)
+                OdooPortalAccountCard()
+
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // Sign Out Button
@@ -692,7 +695,7 @@ fun AccountScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = tr("تسجيل الخروج", "Sign out"),
+                            text = tr("تسجيل الخروج من التطبيق", "Sign out of the app"),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = c.destructive

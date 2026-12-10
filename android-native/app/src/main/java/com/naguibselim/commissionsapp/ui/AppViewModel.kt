@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.naguibselim.commissionsapp.data.OdooSession
 import com.naguibselim.commissionsapp.data.AccountPayload
 import com.naguibselim.commissionsapp.data.AdminAccountsPayload
 import com.naguibselim.commissionsapp.data.AdminSettingsPayload
@@ -60,6 +61,8 @@ data class AppUiState(
     // Notifications
     val notifications: NotificationsPayload = NotificationsPayload(emptyList(), 0, ""),
     val showNotificationsSheet: Boolean = false,
+    /** Signing out of the app while still signed in to the Odoo portal: ask to sign out of Odoo first. */
+    val odooSignOutPrompt: Boolean = false,
     // Account
     val accountData: AccountPayload? = null,
     val loadingAccount: Boolean = false,
@@ -232,8 +235,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Sign-out from the app: if the seller is still signed in to the Odoo portal, ask them to sign out of it first. */
+    fun requestSignOut() {
+        viewModelScope.launch {
+            val base = OdooSession.base(api)
+            if (base != null && OdooSession.isSignedIn(base)) _state.update { it.copy(odooSignOutPrompt = true) } else signOut()
+        }
+    }
+
+    fun dismissOdooSignOutPrompt() = _state.update { it.copy(odooSignOutPrompt = false) }
+
+    /** Ends the Odoo portal session (on Odoo too), then signs out of the app. */
+    fun signOutOfOdooThenApp() {
+        _state.update { it.copy(odooSignOutPrompt = false) }
+        viewModelScope.launch {
+            OdooSession.base(api)?.let { OdooSession.signOut(it) }
+            signOut()
+        }
+    }
+
     fun signOut() {
-        // The seller's Odoo session from the in-app Odoo section goes with them.
+        // Nothing of the Odoo portal stays on the phone after signing out.
         runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
         val currentUpdate = _state.value.mandatoryUpdate
         val remember = store.isRememberMe()

@@ -63,6 +63,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -286,6 +287,20 @@ private fun MainAuthenticatedShell(
         ?: state.forcedPasswordUser
     val isForcedPassword = state.forcedPasswordUser != null
 
+    if (state.odooSignOutPrompt) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissOdooSignOutPrompt() },
+            title = { Text(tr("سجّل خروج من أودو الأول", "Sign out of Odoo first")) },
+            text = { Text(tr("إنت لسه مسجّل دخول على بورتال أودو من التطبيق. لازم تخرج منه قبل ما تخرج من التطبيق.", "You're still signed in to the Odoo portal in the app. Sign out of it before signing out of the app.")) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.signOutOfOdooThenApp() }) {
+                    Text(tr("خروج من أودو ثم التطبيق", "Sign out of Odoo, then the app"), color = c.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { viewModel.dismissOdooSignOutPrompt() }) { Text(tr("إلغاء", "Cancel")) } }
+        )
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = c.background,
@@ -321,7 +336,7 @@ private fun MainAuthenticatedShell(
                     onSendTestNotification = { viewModel.sendTestNotification() },
                     onSetThemeMode = { viewModel.setThemeMode(it) },
                     onSetLanguage = { viewModel.setLanguage(it) },
-                    onSignOut = { viewModel.signOut() }
+                    onSignOut = { viewModel.requestSignOut() }
                 )
             } else {
                 when (state.navDestination) {
@@ -351,11 +366,11 @@ private fun MainAuthenticatedShell(
                             onOpenAdminAccounts = {
                                 viewModel.navigateTo(MainNavDestination.ADMIN_ACCOUNTS)
                             },
-                            onSignOut = { viewModel.signOut() }
+                            onSignOut = { viewModel.requestSignOut() }
                         )
                     }
 
-                    MainNavDestination.ACCOUNT -> {
+                    MainNavDestination.ACCOUNT -> CompositionLocalProvider(LocalApiClient provides viewModel.api) {
                         AccountScreen(
                             loading = state.loadingAccount,
                             accountData = state.accountData,
@@ -375,7 +390,7 @@ private fun MainAuthenticatedShell(
                             onOpenAdminAccounts = {
                                 viewModel.navigateTo(MainNavDestination.ADMIN_ACCOUNTS)
                             },
-                            onSignOut = { viewModel.signOut() }
+                            onSignOut = { viewModel.requestSignOut() }
                         )
                     }
 
@@ -421,7 +436,7 @@ private fun MainAuthenticatedShell(
 /**
  * Matches `components/layout/android-bottom-nav.tsx` and Screenshots 1, 2, 3, 4:
  * Fixed `dir="rtl"` 5-column bottom bar:
- * [أودو (Right)] [المبيعات] [Floating NS Circle: الرئيسية (Center)] [التحصيل] [الكشف (Left)]
+ * [المزيد (Right)] [المبيعات] [Floating NS Circle: الرئيسية (Center)] [التحصيل] [الكشف (Left)]
  */
 @Composable
 private fun NsAndroidBottomNav(
@@ -461,10 +476,10 @@ private fun NsAndroidBottomNav(
         end = Offset(160f + shift * 80f, 160f)
     )
 
-    val odooLabel = tr("أودو", "Odoo")
+    val odooLabel = tr("المزيد", "More")
     val salesLabel = tr("المبيعات", "Sales")
     val homeLabel = tr("الرئيسية", "Home")
-    val collectionsLabel = tr("التحصيل", "Collections")
+    val collectionsLabel = tr("العملاء", "Customers")
     val statementLabel = tr("الكشف", "Statement")
 
     // Always RTL layout order matching `dir="rtl"` in `android-bottom-nav.tsx`
@@ -547,7 +562,7 @@ private fun NsAndroidBottomNav(
                         // 4. Collections / Customer Accounts (Second from left)
                         BottomNavSideItem(
                             label = collectionsLabel,
-                            icon = LucideIcons.Coins,
+                            icon = LucideIcons.Users,
                             selected = isCollections,
                             onClick = { onSelectSellerSection(SellerSection.COLLECTIONS) },
                             modifier = Modifier.weight(1f)

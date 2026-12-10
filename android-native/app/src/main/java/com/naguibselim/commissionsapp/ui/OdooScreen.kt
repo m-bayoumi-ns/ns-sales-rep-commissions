@@ -21,8 +21,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +46,21 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.OpenInBrowser
@@ -53,6 +69,9 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,34 +100,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.naguibselim.commissionsapp.data.Announcement
+import com.naguibselim.commissionsapp.data.AnnouncementMarks
+import com.naguibselim.commissionsapp.data.OdooSession
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
- * "Odoo" section: our own screen (tiles, top bar, colours) around the seller's own Odoo portal.
+ * "More" section (المزيد): our own screen (tiles, top bar, colours) around the seller's own Odoo portal.
  * The seller signs in to Odoo with their Odoo user inside the app — like a browser; everything they create
  * (tickets, leads…) is done by them in Odoo. The portal pages are re-skinned with our look (OdooSkin).
  */
 private data class OdooTile(val path: String, val icon: ImageVector, val color: Color, val ar: String, val en: String, val subAr: String, val subEn: String)
 
-private const val ANNOUNCEMENTS = "/my/announcements"
-
 /** Last item: the seller's account in our app (password, language, theme, sign-out) — not an Odoo page. */
 private val ACCOUNT_TILE = OdooTile("account", LucideIcons.UserCog, Color(0xFF744C27), "الحساب", "Account", "كلمة السر واللغة والمظهر والخروج", "Password, language, theme and sign-out")
 
 private val TILES = listOf(
+    OdooTile(OdooSession.ANNOUNCEMENTS, Icons.Outlined.Campaign, Color(0xFFDC2626), "التعاميم", "Announcements", "رسائل الإدارة والعروض", "Management messages and offers"),
     OdooTile("/my/tickets/new", Icons.Outlined.AddCircleOutline, Color(0xFF2563EB), "تذكرة جديدة", "New ticket", "اطلب أو اسأل أي قسم", "Ask or request from any team"),
     OdooTile("/my/tickets", Icons.Outlined.ConfirmationNumber, Color(0xFF7C3AED), "تذاكري", "My tickets", "تابع تذاكرك وردودها", "Follow your tickets and replies"),
     OdooTile("/my/crm_leads", Icons.Outlined.Assignment, Color(0xFF0D9488), "الليدز والأوردرات", "Leads & orders", "مرحلة كل أوردر", "Where each order stands"),
     OdooTile("/my/product_search", Icons.Outlined.Inventory2, Color(0xFFEA580C), "توفر الأصناف", "Product availability", "الكمية في المخازن والسعر", "Stock by warehouse and price"),
     OdooTile("/my/product_search_template", Icons.Outlined.Palette, Color(0xFFDB2777), "ألوان الصنف", "Product colours", "كل ألوان الصنف في مخزن", "All colours in one warehouse"),
     OdooTile("/my/partner_ledger", Icons.Outlined.ReceiptLong, Color(0xFF16A34A), "كشف حساب عميل", "Customer statement", "رصيد وحركة العميل", "Customer balance and entries"),
-    OdooTile("/my/announcements", Icons.Outlined.Campaign, Color(0xFFDC2626), "التعاميم", "Announcements", "رسائل الإدارة والعروض", "Management messages and offers"),
     OdooTile("/my/activities", Icons.Outlined.TaskAlt, Color(0xFFCA8A04), "المهام", "Activities", "المطلوب منك", "What's assigned to you")
 )
 
@@ -117,27 +135,38 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val api = LocalApiClient.current
+    val context = LocalContext.current
+    val marks = remember { AnnouncementMarks(context) }
     var baseUrl by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var openTile by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmLogout by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val signedOutText = tr("خرجت من أودو", "Signed out of Odoo")
+    var signedIn by remember { mutableStateOf<Boolean?>(null) }
+    var askLogin by remember { mutableStateOf(false) }
+    var loginOpen by remember { mutableStateOf(false) }
+    var unread by remember { mutableStateOf(0) }
 
     LaunchedEffect(api) {
-        val url = api?.fetchOdooPortalUrl()
+        val url = api?.let { OdooSession.base(it) }
         if (url == null) failed = true else baseUrl = url
     }
-
-    var unread by remember { mutableStateOf(0) }
-    LaunchedEffect(baseUrl, openTile) {
-        val b = baseUrl
-        if (b != null && openTile == null) unread = unreadAnnouncements(context, b)
+    LaunchedEffect(baseUrl, openTile, loginOpen) {
+        val b = baseUrl ?: return@LaunchedEffect
+        if (openTile != null || loginOpen) return@LaunchedEffect
+        val ok = OdooSession.isSignedIn(b)
+        signedIn = ok
+        unread = if (ok) OdooSession.announcements(b)?.let { marks.unreadCount(it) } ?: 0 else 0
     }
 
-    val tile = TILES.firstOrNull { it.path == openTile }
     val base = baseUrl
+    if (loginOpen && base != null) {
+        OdooLoginPage(base, onDone = { loginOpen = false })
+        return
+    }
+    if (openTile == OdooSession.ANNOUNCEMENTS && base != null) {
+        AnnouncementsScreen(base = base, marks = marks, onClose = { openTile = null })
+        return
+    }
+    val tile = TILES.firstOrNull { it.path == openTile }
     if (tile != null && base != null) {
         OdooWebPage(
             startUrl = base + (if (isAr) "/ar" else "") + tile.path,
@@ -149,65 +178,329 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
     }
 
     BackHandler(onBack = onExit)
-    if (confirmLogout && base != null) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text(tr("خروج من أودو؟", "Sign out of Odoo?")) },
-            text = { Text(tr("هتحتاج تدخل بيوزر أودو وكلمة السر تاني المرة الجاية.", "You'll need your Odoo user and password again next time.")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmLogout = false
-                    scope.launch {
-                        signOutOfOdoo(base)
-                        Toast.makeText(context, signedOutText, Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text(tr("خروج", "Sign out"), color = c.destructive) }
-            },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("إلغاء", "Cancel")) } }
-        )
+    if (askLogin) {
+        OdooLoginPrompt(onLogin = { askLogin = false; loginOpen = true }, onDismiss = { askLogin = false })
     }
     Column(
         modifier = Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = onExit) {
                 Icon(if (isAr) Icons.AutoMirrored.Outlined.ArrowForward else Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("رجوع", "Back"), tint = c.foreground)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(tr("أودو", "Odoo"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.foreground)
-                Text(tr("بيوزر أودو بتاعك", "With your Odoo user"), fontSize = 12.sp, color = c.mutedForeground)
-            }
-            if (base != null) {
-                TextButton(onClick = { confirmLogout = true }) {
-                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = c.destructive, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(tr("خروج من أودو", "Sign out of Odoo"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.destructive)
-                }
+                Text(tr("المزيد", "More"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.foreground)
+                Text(tr("بورتال أودو والحساب", "Odoo portal and account"), fontSize = 12.sp, color = c.mutedForeground)
             }
         }
         when {
             failed -> Text(tr("مقدرناش نوصل لأودو دلوقتي. جرّب تاني بعد شوية.", "Couldn't reach Odoo right now. Try again in a moment."), fontSize = 13.sp, color = c.mutedForeground)
-            base == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.primary)
+            base == null || signedIn == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.primary)
             else -> {
+                val locked = signedIn != true
+                if (locked) OdooSignedOutBanner(onLogin = { loginOpen = true })
                 TILES.forEach { item ->
-                    OdooTileCard(item, isAr, if (item.path == ANNOUNCEMENTS) unread else 0) { openTile = item.path }
+                    OdooTileCard(item, isAr, if (item.path == OdooSession.ANNOUNCEMENTS) unread else 0, locked = locked) {
+                        if (locked) askLogin = true else openTile = item.path
+                    }
                 }
-                OdooTileCard(ACCOUNT_TILE, isAr, 0, onClick = onOpenAccount)
-                Text(
-                    tr(
-                        "أول مرة هيطلب منك يوزر وباسورد أودو (زي اللي بتدخل بيه على البوابة). بعد كده هيفضل فاكرك.",
-                        "The first time, sign in with your Odoo user and password (the ones you use for the portal). It stays signed in after that."
-                    ),
-                    fontSize = 11.5.sp, color = c.mutedForeground, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
-                )
+            }
+        }
+        OdooTileCard(ACCOUNT_TILE, isAr, 0, onClick = onOpenAccount)
+    }
+}
+
+@Composable
+private fun OdooSignedOutBanner(onLogin: () -> Unit) {
+    val c = LocalNsColors.current
+    Surface(shape = RoundedCornerShape(18.dp), color = c.primary.copy(alpha = 0.07f), border = BorderStroke(1.dp, c.primary.copy(alpha = 0.25f)), modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = c.primary, modifier = Modifier.size(22.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(tr("مش مسجّل دخول على بورتال أودو", "Not signed in to the Odoo portal"), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
+                Text(tr("سجّل دخولك عشان تفتح الصفحات دي", "Sign in to open these pages"), fontSize = 11.5.sp, color = c.mutedForeground)
+            }
+            Button(onClick = onLogin, colors = ButtonDefaults.buttonColors(containerColor = c.primary)) {
+                Text(tr("تسجيل الدخول", "Sign in"), fontSize = 12.5.sp, color = c.primaryForeground)
             }
         }
     }
 }
 
 @Composable
-private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, onClick: () -> Unit) {
+private fun OdooLoginPrompt(onLogin: () -> Unit, onDismiss: () -> Unit) {
+    val c = LocalNsColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = c.primary) },
+        title = { Text(tr("تسجيل الدخول لبورتال أودو", "Sign in to the Odoo portal")) },
+        text = { Text(tr("الصفحة دي من بورتال أودو. سجّل دخولك بيوزر أودو بتاعك الأول (تقدر كمان من الحساب ← بورتال أودو).", "This page is on the Odoo portal. Sign in with your Odoo user first (also from Account → Odoo portal).")) },
+        confirmButton = { TextButton(onClick = onLogin) { Text(tr("تسجيل الدخول", "Sign in"), color = c.primary, fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء", "Cancel")) } }
+    )
+}
+
+/** Odoo's own sign-in page in our look; closes by itself once the seller lands on their portal. */
+@Composable
+private fun OdooLoginPage(base: String, onDone: () -> Unit) {
+    val isAr = LocalIsArabic.current
+    OdooWebPage(
+        startUrl = "$base${if (isAr) "/ar" else ""}/web/login?redirect=/my",
+        baseUrl = base,
+        title = tr("تسجيل الدخول لبورتال أودو", "Sign in to the Odoo portal"),
+        onClose = onDone,
+        onPage = { url -> if ((Uri.parse(url).path.orEmpty() + "/").contains("/my/")) onDone() }
+    )
+}
+
+/**
+ * "بورتال أودو" in Account: shows whether the seller is signed in, with sign-in / sign-out. Separate from signing
+ * out of the app (which asks to sign out of Odoo first).
+ */
+@Composable
+fun OdooPortalAccountCard() {
+    val c = LocalNsColors.current
+    val api = LocalApiClient.current ?: return
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var base by remember { mutableStateOf<String?>(null) }
+    var signedIn by remember { mutableStateOf<Boolean?>(null) }
+    var loginOpen by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val signedOutText = tr("خرجت من بورتال أودو", "Signed out of the Odoo portal")
+
+    LaunchedEffect(loginOpen) {
+        if (loginOpen) return@LaunchedEffect
+        val b = OdooSession.base(api) ?: return@LaunchedEffect
+        base = b
+        signedIn = OdooSession.isSignedIn(b)
+    }
+
+    val b = base
+    if (loginOpen && b != null) {
+        Dialog(onDismissRequest = { loginOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(modifier = Modifier.fillMaxSize()) { OdooLoginPage(b, onDone = { loginOpen = false }) }
+        }
+    }
+    if (confirmLogout && b != null) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text(tr("تسجيل الخروج من أودو؟", "Sign out of Odoo?")) },
+            text = { Text(tr("هتحتاج يوزر أودو وكلمة السر تاني المرة الجاية. حسابك في التطبيق هيفضل زي ما هو.", "You'll need your Odoo user and password next time. Your app account stays signed in.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    busy = true
+                    scope.launch {
+                        OdooSession.signOut(b)
+                        signedIn = false
+                        busy = false
+                        Toast.makeText(context, signedOutText, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(tr("خروج من أودو", "Sign out of Odoo"), color = c.destructive) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("إلغاء", "Cancel")) } }
+        )
+    }
+
+    Surface(shape = RoundedCornerShape(18.dp), color = c.card, border = BorderStroke(1.dp, c.border), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF714B67).copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Apps, contentDescription = null, tint = Color(0xFF714B67), modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr("بورتال أودو", "Odoo portal"), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
+                    Text(
+                        when (signedIn) {
+                            true -> tr("مسجّل دخول بيوزر أودو بتاعك", "Signed in with your Odoo user")
+                            false -> tr("مش مسجّل دخول", "Not signed in")
+                            null -> tr("جاري التحقق…", "Checking…")
+                        },
+                        fontSize = 12.sp,
+                        color = if (signedIn == true) Color(0xFF16A34A) else c.mutedForeground
+                    )
+                }
+                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (signedIn == true) Color(0xFF16A34A) else c.border))
+            }
+            when (signedIn) {
+                true -> OutlinedButton(onClick = { confirmLogout = true }, enabled = !busy, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, c.destructive.copy(alpha = 0.5f))) {
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = c.destructive, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(tr("تسجيل الخروج من أودو", "Sign out of Odoo"), color = c.destructive)
+                }
+                false -> Button(onClick = { loginOpen = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) {
+                    Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, tint = c.primaryForeground, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(tr("تسجيل الدخول لبورتال أودو", "Sign in to the Odoo portal"), color = c.primaryForeground)
+                }
+                null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.primary)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- announcements (our own list)
+private enum class AnnFilter { ALL, UNREAD, FAVORITES }
+
+/**
+ * Announcements in our design: the seller's Odoo list, with read / unread / favourites kept in the app
+ * (read all, mark all unread, select messages → favourites). Opening one shows Odoo's page and marks it read.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AnnouncementsScreen(base: String, marks: AnnouncementMarks, onClose: () -> Unit) {
+    val c = LocalNsColors.current
+    val isAr = LocalIsArabic.current
+    var items by remember { mutableStateOf<List<Announcement>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) } // re-reads the marks after a change
+    var filter by rememberSaveable { mutableStateOf(AnnFilter.ALL) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(base) {
+        val list = OdooSession.announcements(base)
+        if (list == null) failed = true else items = list
+    }
+
+    val id = openId
+    if (id != null) {
+        OdooWebPage(
+            startUrl = "$base${if (isAr) "/ar" else ""}${OdooSession.ANNOUNCEMENTS}/$id",
+            baseUrl = base,
+            title = items?.firstOrNull { it.id == id }?.subject ?: tr("التعاميم", "Announcements"),
+            onClose = { openId = null; tick++ }
+        )
+        return
+    }
+    BackHandler {
+        if (selecting) { selecting = false; selected = emptySet() } else onClose()
+    }
+
+    val all = items.orEmpty()
+    val favorites = remember(tick) { marks.favorites }
+    val unreadIds = remember(tick, all) { all.filter { marks.isUnread(it) }.map { it.id }.toSet() }
+    val shown = when (filter) {
+        AnnFilter.ALL -> all
+        AnnFilter.UNREAD -> all.filter { it.id in unreadIds }
+        AnnFilter.FAVORITES -> all.filter { it.id in favorites }
+    }
+    val target = { if (selecting && selected.isNotEmpty()) selected else all.map { it.id }.toSet() }
+    val done = { tick++; selecting = false; selected = emptySet() }
+
+    Column(modifier = Modifier.fillMaxSize().background(c.background)) {
+        Surface(color = c.card, shadowElevation = 2.dp) {
+            Row(modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { if (selecting) { selecting = false; selected = emptySet() } else onClose() }) {
+                    Icon(
+                        if (selecting) Icons.Outlined.Close else if (isAr) Icons.AutoMirrored.Outlined.ArrowForward else Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = tr("رجوع", "Back"), tint = c.foreground
+                    )
+                }
+                Text(
+                    if (selecting) tr("${selected.size} محدد", "${selected.size} selected") else tr("التعاميم", "Announcements"),
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, modifier = Modifier.weight(1f), maxLines = 1
+                )
+                if (selecting) {
+                    val allFav = selected.isNotEmpty() && selected.all { it in favorites }
+                    IconButton(onClick = { marks.setFavorite(selected, !allFav); done() }, enabled = selected.isNotEmpty()) {
+                        Icon(if (allFav) Icons.Outlined.StarBorder else Icons.Outlined.Star, contentDescription = tr("المفضلة", "Favourites"), tint = Color(0xFFD97706))
+                    }
+                }
+                IconButton(onClick = { marks.markRead(target()); done() }, enabled = all.isNotEmpty()) {
+                    Icon(Icons.Outlined.DoneAll, contentDescription = tr("قراءة الكل", "Mark all read"), tint = Color(0xFF16A34A))
+                }
+                IconButton(onClick = { marks.markUnread(target()); done() }, enabled = all.isNotEmpty()) {
+                    Icon(Icons.Outlined.MarkEmailUnread, contentDescription = tr("جعل الكل غير مقروء", "Mark all unread"), tint = Color(0xFF2563EB))
+                }
+                if (!selecting) {
+                    IconButton(onClick = { selecting = true }, enabled = all.isNotEmpty()) {
+                        Icon(Icons.Outlined.Checklist, contentDescription = tr("تحديد رسائل", "Select messages"), tint = c.mutedForeground)
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                Triple(AnnFilter.ALL, tr("الكل", "All"), all.size),
+                Triple(AnnFilter.UNREAD, tr("غير مقروء", "Unread"), unreadIds.size),
+                Triple(AnnFilter.FAVORITES, tr("المفضلة", "Favourites"), all.count { it.id in favorites })
+            ).forEach { (key, label, count) ->
+                val on = filter == key
+                Row(
+                    modifier = Modifier.clip(CircleShape).background(if (on) c.primary else c.card).chipBorder(c, on).clickable { filter = key }.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.primaryForeground else c.foreground)
+                    LtrText(count.toString(), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (on) c.primaryForeground else c.mutedForeground)
+                }
+            }
+        }
+        if (selecting) {
+            Text(
+                tr("حدّد رسايل، وبعدين النجمة للمفضلة، أو علامة الصح/الظرف لقراءة أو عدم قراءة المحدد بس.", "Select messages, then the star for favourites, or the tick / envelope for just the selected ones."),
+                fontSize = 11.5.sp, color = c.mutedForeground, modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+        when {
+            failed -> Text(tr("مقدرناش نحمّل التعاميم دلوقتي.", "Couldn't load announcements right now."), fontSize = 13.sp, color = c.mutedForeground, modifier = Modifier.padding(16.dp))
+            items == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(16.dp), color = c.primary)
+            shown.isEmpty() -> Text(tr("مفيش رسايل هنا.", "No messages here."), fontSize = 13.sp, color = c.mutedForeground, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+            else -> Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                shown.forEach { item ->
+                    val isUnread = item.id in unreadIds
+                    val isFav = item.id in favorites
+                    val isSel = item.id in selected
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSel) c.primary.copy(alpha = 0.08f) else c.card,
+                        border = BorderStroke(1.dp, if (isSel) c.primary.copy(alpha = 0.5f) else c.border),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(
+                            onClick = {
+                                if (selecting) selected = if (isSel) selected - item.id else selected + item.id
+                                else { marks.markRead(listOf(item.id)); openId = item.id }
+                            },
+                            onLongClick = { selecting = true; selected = selected + item.id }
+                        )
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (selecting) {
+                                Icon(if (isSel) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, contentDescription = null, tint = if (isSel) c.primary else c.mutedForeground, modifier = Modifier.size(22.dp))
+                            } else {
+                                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (isUnread) Color(0xFFDC2626) else Color.Transparent))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(item.subject, fontSize = 14.sp, fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal, color = c.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${item.from} · ${item.date}", fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { marks.setFavorite(listOf(item.id), !isFav); tick++ }, modifier = Modifier.size(36.dp)) {
+                                Icon(if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder, contentDescription = tr("المفضلة", "Favourite"), tint = if (isFav) Color(0xFFD97706) else c.mutedForeground, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+private fun Modifier.chipBorder(c: NsColors, on: Boolean): Modifier =
+    if (on) this else this.then(Modifier.border(1.dp, c.border, CircleShape))
+
+@Composable
+private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, locked: Boolean = false, onClick: () -> Unit) {
     val c = LocalNsColors.current
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
@@ -236,8 +529,8 @@ private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, onClick: () 
                 }
             }
             Icon(
-                if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(20.dp)
+                if (locked) Icons.Outlined.Lock else if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(if (locked) 18.dp else 20.dp)
             )
         }
     }
@@ -245,7 +538,7 @@ private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, onClick: () 
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClose: () -> Unit) {
+private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClose: () -> Unit, onPage: ((String) -> Unit)? = null) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val context = LocalContext.current
@@ -321,7 +614,7 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
-                            markAnnouncementSeen(ctx, url)
+                            url?.let { onPage?.invoke(it) }
                             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(OdooSkin.script, null)
                             CookieManager.getInstance().flush()
                         }
@@ -352,85 +645,6 @@ private fun OdooWebPage(startUrl: String, baseUrl: String, title: String, onClos
             }
         )
     }
-}
-
-/** A portal page as the seller sees it (their own Odoo session), following Odoo's redirects such as /my → /ar/my. */
-private fun portalPage(base: String, path: String, cookies: String): String? {
-    var url = URL(base + path)
-    repeat(4) {
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            setRequestProperty("Cookie", cookies)
-        }
-        try {
-            when (connection.responseCode) {
-                200 -> return connection.inputStream.bufferedReader().use { it.readText() }
-                in 300..399 -> {
-                    val next = URL(url, connection.getHeaderField("Location") ?: return null)
-                    if (next.host != url.host || next.path.contains("/web/login")) return null
-                    url = next
-                }
-                else -> return null
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-    return null
-}
-
-private const val SEEN_PREFS = "odoo_announcements"
-
-/** The app remembers which announcements the seller opened (used when Odoo doesn't show its own unread count). */
-private fun markAnnouncementSeen(context: Context, url: String?) {
-    val id = url?.let { Regex("/my/announcements/(\\d+)").find(it)?.groupValues?.get(1) } ?: return
-    val prefs = context.getSharedPreferences(SEEN_PREFS, Context.MODE_PRIVATE)
-    prefs.edit().putStringSet("seen", (prefs.getStringSet("seen", emptySet()) ?: emptySet()) + id).apply()
-}
-
-/**
- * Unread announcements. Odoo's own count first (its banner "You have N new announcements", which we hide on
- * the pages); otherwise the announcements in the seller's list that they haven't opened in the app. 0 when
- * not signed in to Odoo yet.
- */
-private suspend fun unreadAnnouncements(context: Context, base: String): Int {
-    val cookies = CookieManager.getInstance().getCookie(base)
-    if (cookies.isNullOrBlank()) return 0
-    return withContext(Dispatchers.IO) {
-        runCatching {
-            val text = { html: String -> html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ") }
-            val banner = Regex("(\\d+)\\s+(?:new\\s+)?(?:إعلان|announcement)", RegexOption.IGNORE_CASE)
-            for (path in listOf("/my", "/my/crm_leads")) {
-                val page = portalPage(base, path, cookies) ?: continue
-                banner.find(text(page))?.groupValues?.get(1)?.toIntOrNull()?.let { return@runCatching it }
-            }
-            val list = portalPage(base, ANNOUNCEMENTS, cookies) ?: return@runCatching 0
-            val ids = Regex("/my/announcements/(\\d+)").findAll(list).map { it.groupValues[1] }.toSet()
-            val seen = context.getSharedPreferences(SEEN_PREFS, Context.MODE_PRIVATE).getStringSet("seen", emptySet()) ?: emptySet()
-            (ids - seen).size
-        }.getOrDefault(0)
-    }
-}
-
-/** Ends the seller's Odoo session (on Odoo too) and forgets it on this phone. */
-private suspend fun signOutOfOdoo(base: String) {
-    val cookies = CookieManager.getInstance().getCookie(base)
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = (URL("$base/web/session/logout").openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                if (!cookies.isNullOrBlank()) setRequestProperty("Cookie", cookies)
-            }
-            connection.responseCode
-            connection.disconnect()
-        }
-    }
-    CookieManager.getInstance().removeAllCookies(null)
-    CookieManager.getInstance().flush()
 }
 
 private fun openExternal(context: Context, url: String) {
@@ -490,6 +704,9 @@ a{color:var(--ns-brown);}
 .alert-danger{background:#FDECEC!important;border-color:#F5C2C0!important;color:#9B1C1C!important;border-radius:14px!important;}
 .alert-info,.alert-primary{border-radius:14px!important;}
 .breadcrumb{background:transparent!important;padding:8px 0!important;font-size:.85rem;}
+.breadcrumb-item:has(.fa-home){display:none!important;}
+.breadcrumb-item:has(.fa-home)+.breadcrumb-item::before{display:none!important;}
+.o_portal_submenu:not(:has(.breadcrumb-item:not(:has(.fa-home)))){display:none!important;}
 .pagination .page-link{border-radius:10px!important;margin:0 2px;color:var(--ns-brown)!important;}
 .pagination .active .page-link{background:var(--ns-brown)!important;border-color:var(--ns-brown)!important;color:#fff!important;}
 .o_login_auth,.oe_login_form,.oe_signup_form{max-width:420px;margin:24px auto!important;background:#fff;border:1px solid var(--ns-border);border-radius:20px;padding:24px!important;}

@@ -109,6 +109,9 @@ fun RepDetailView(
     clock: MonthClock,
     section: SellerSection,
     salesResetTick: Int = 0,
+    salesMonthOpen: Boolean = false,
+    onOpenSalesMonth: (String) -> Unit = {},
+    onBackToSalesMonths: () -> Unit = {},
     onSelectSection: (SellerSection) -> Unit,
     showTeamBackLink: Boolean,
     onBackToTeam: () -> Unit
@@ -166,8 +169,8 @@ fun RepDetailView(
                 ) {
                     when (section) {
                         SellerSection.SUMMARY -> SummarySection(detail = detail, settings = settings, clock = clock)
-                        SellerSection.SALES -> SalesSection(detail = detail, salesResetTick = salesResetTick)
-                        SellerSection.COLLECTIONS -> CollectionsSection(detail = detail, clock = clock)
+                        SellerSection.SALES -> SalesSection(detail = detail, clock = clock, salesResetTick = salesResetTick, monthOpen = salesMonthOpen, onOpenMonth = onOpenSalesMonth, onBackToMonths = onBackToSalesMonths)
+                        SellerSection.COLLECTIONS -> CollectionsSection(detail = detail)
                         SellerSection.STATEMENT -> StatementSection(detail = detail, settings = settings)
                     }
                 }
@@ -996,7 +999,11 @@ private data class DayAggRow(
 @Composable
 private fun SalesSection(
     detail: RepDetailModel,
-    salesResetTick: Int
+    clock: MonthClock,
+    salesResetTick: Int,
+    monthOpen: Boolean,
+    onOpenMonth: (String) -> Unit,
+    onBackToMonths: () -> Unit
 ) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
@@ -1012,23 +1019,49 @@ private fun SalesSection(
         }
     }
 
-    // Screenshot 4: When mobileView == null, show "اختر طريقة عرض العمولة" and 4 large cards
+    // First: one card per month. Then the chosen month: its figures and sales & commission by day / customer / invoice / product.
+    if (!monthOpen) {
+        SalesMonthsList(repKey = detail.rep.key, currentMonth = clock.month, onOpen = onOpenMonth)
+        return
+    }
     if (mobileView == null) {
+        val r = detail.rep.result
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (detail.rep.odooUserId != null) {
-                // Customers worth a visit (silent / late for their cycle / down on last year) and what to offer them.
-                SalesOpportunitiesCard(repKey = detail.rep.key)
+            Row(
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onBackToMonths).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowRight else Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                    contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(18.dp)
+                )
+                Text(tr("كل الشهور", "All months"), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.mutedForeground)
+            }
+            Text(Format.monthLabel(clock.month, isAr), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.foreground)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MonthKpi(tr("المبيعات", "Sales"), Format.number(Math.round(r.sales).toDouble()), Color(0xFF2563EB), Modifier.weight(1f))
+                MonthKpi(
+                    if (clock.closed) tr("الترجت", "Target") else tr("الترجت الإجمالي", "Total target"),
+                    r.totalTarget?.let { Format.number(Math.round(it).toDouble()) } ?: "—",
+                    Color(0xFF7C3AED), Modifier.weight(1f),
+                    sub = if (clock.closed || r.totalTargetToDate == null) null else tr("حتى اليوم ${Format.number(Math.round(r.totalTargetToDate).toDouble())}", "To date ${Format.number(Math.round(r.totalTargetToDate).toDouble())}")
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val ach = r.achievement
+                MonthKpi(tr("نسبة التحقيق", "Achievement"), Format.percent(ach), if ((ach ?: 0.0) >= 100) Color(0xFF16A34A) else if ((ach ?: 0.0) >= 70) Color(0xFFD97706) else Color(0xFFDC2626), Modifier.weight(1f))
+                MonthKpi(tr("العمولة", "Commission"), Format.number(Math.round(r.total).toDouble()), Color(0xFF0D9488), Modifier.weight(1f))
             }
             Text(
-                text = tr("اختر طريقة عرض العمولة", "Choose a commission view"),
+                text = tr("المبيعات والعمولة حسب", "Sales & commission by"),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                textAlign = TextAlign.Center,
-                fontSize = 18.sp,
+                    .padding(top = 6.dp, bottom = 2.dp),
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = c.foreground
             )
@@ -1681,6 +1714,17 @@ private fun SalesSection(
 }
 
 @Composable
+private fun MonthKpi(label: String, value: String, accent: Color, modifier: Modifier = Modifier, sub: String? = null) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = accent.copy(alpha = 0.08f), border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LtrText(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = accent)
+            if (sub != null) Text(sub, fontSize = 10.5.sp, color = accent.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun DayFigurePill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
@@ -1704,143 +1748,33 @@ private fun DayFigurePill(
 }
 
 // ============================================================================
-// TAB 3: COLLECTIONS (Matches Screenshot 1)
+// TAB 3: CUSTOMERS ("العملاء") — who to sell to, customer debts, and the follow-up of what they owe
 // ============================================================================
 @Composable
-private fun CollectionsSection(
-    detail: RepDetailModel,
-    clock: MonthClock
-) {
+private fun CollectionsSection(detail: RepDetailModel) {
     val c = LocalNsColors.current
-    val isAr = LocalIsArabic.current
-    val r = detail.rep.result
     val col = detail.collections
-
-    // Collections Hero Card (Screenshot 1)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(c.collectionsStart, c.collectionsMid, c.collectionsEnd)
-                )
-            )
-            .padding(20.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = LucideIcons.HandCoins,
-                            contentDescription = null,
-                            tint = Color(0xFFFEF3C7),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = tr("المحصّل هذا الشهر", "Collected this month"),
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xBF3B2414))
-                        .border(1.dp, Color(0xCC3B2414), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    LtrText(
-                        text = Format.percent(r.collectionRatio),
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LtrText(
-                    text = Format.number(r.collections),
-                    color = Color.White,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = if (isAr) "ج.م" else "EGP",
-                    color = Color.White.copy(alpha = 0.80f),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
-        }
-    }
-
-    NsGroupCard(title = tr("حسب المصدر", "By source")) {
-        NsListRow(
-            icon = LucideIcons.Wallet,
-            label = tr("مدفوعات", "Payments"),
-            value = Format.number(col.payment)
+    if (detail.rep.odooUserId == null) {
+        Text(
+            text = tr("البياع ده مش مربوط بيوزر أودو، فمفيش بيانات عملاء.", "This seller isn't linked to an Odoo user, so there's no customer data."),
+            fontSize = 13.sp,
+            color = c.mutedForeground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
         )
-        NsDivider()
-        NsListRow(
-            icon = LucideIcons.ReceiptText,
-            label = tr("شيكات محصلة", "Cheques collected"),
-            value = Format.number(col.cheque)
-        )
-        NsDivider()
-        NsListRow(
-            icon = LucideIcons.Banknote,
-            label = tr("مقبوضات خزينة", "Treasury receipts"),
-            value = Format.number(col.manual)
-        )
-        if (col.refund != 0.0) {
-            NsDivider()
-            NsListRow(
-                icon = Icons.Outlined.RemoveCircleOutline,
-                label = tr("مردودات", "Refunds"),
-                value = Format.number(col.refund),
-                tone = "bad"
-            )
-        }
+        return
     }
-
-    val debtToday = if (detail.rep.receivables == null) "—" else Format.currency(detail.rep.receivables, isAr)
-    if (detail.rep.odooUserId != null) {
-        // Customer by customer: what each owes, how late, who to collect from first, and the seller's notes.
-        CollectionCustomersCard(repKey = detail.rep.key, debtToday = detail.rep.receivables, collected = r.collections)
-    } else {
-        NsGroupCard(title = tr("عملائي", "My customers")) {
-            NsListRow(
-                icon = LucideIcons.Users,
-                label = tr("المستحق عليهم اليوم", "They owe today"),
-                sub = if (clock.closed) tr("تظهر للشهر الحالي فقط", "Shown for the current month only")
-                else tr("إجمالي مديونية عملائك المفتوحة", "Total open debt of your customers"),
-                value = debtToday
-            )
-        }
-    }
+    CustomersSection(
+        repKey = detail.rep.key,
+        debtToday = detail.rep.receivables,
+        collected = detail.rep.result.collections,
+        sources = listOf(
+            tr("مدفوعات", "Payments") to col.payment,
+            tr("شيكات محصلة", "Cheques collected") to col.cheque,
+            tr("مقبوضات خزينة", "Treasury receipts") to col.manual,
+            tr("مردودات", "Refunds") to col.refund
+        )
+    )
 }
 
 // ============================================================================

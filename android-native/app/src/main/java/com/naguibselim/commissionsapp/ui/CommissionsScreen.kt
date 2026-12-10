@@ -116,6 +116,8 @@ fun CommissionsScreen(
 
     var showMonthSheet by rememberSaveable { mutableStateOf(false) }
     var showRepSheet by rememberSaveable { mutableStateOf(false) }
+    // Sales page: the month list first, then one month's details (back to the list whenever Sales is tapped again).
+    var salesMonthOpen by rememberSaveable(salesResetTick) { mutableStateOf(false) }
 
     if (loading && payload == null) {
         Box(
@@ -269,6 +271,12 @@ fun CommissionsScreen(
                             clock = payload.clock,
                             section = section,
                             salesResetTick = salesResetTick,
+                            salesMonthOpen = salesMonthOpen,
+                            onOpenSalesMonth = { month ->
+                                if (month != payload.clock.month) onSelectMonth(month)
+                                salesMonthOpen = true
+                            },
+                            onBackToSalesMonths = { salesMonthOpen = false },
                             onSelectSection = onSelectSection,
                             showTeamBackLink = payload.reps.size > 1,
                             onBackToTeam = { onSelectRep("all") }

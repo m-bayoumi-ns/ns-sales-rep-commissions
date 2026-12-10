@@ -3,6 +3,8 @@ package com.naguibselim.commissionsapp.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -89,6 +93,30 @@ private data class CollectionCustomer(
     val note: InsightNote?
 )
 
+private data class Instalment(val due: String, val amount: Double, val lateDays: Int)
+private data class InstalmentPlan(val ref: String, val date: String, val instalments: List<Instalment>)
+private data class InstalmentCustomer(
+    val partnerId: Int,
+    val name: String,
+    val paymentTerm: String?,
+    val creditLimit: Double?,
+    val owed: Double,
+    val limitUsedPct: Double?,
+    val plans: List<InstalmentPlan>,
+    val nextDue: String?,
+    val nextAmount: Double,
+    val lateInstalments: Int,
+    val lateAmount: Double
+)
+
+/** Everything the Customers page needs about debts, from one /api/app/insights?kind=collections call. */
+private data class CollectionsData(
+    val customers: List<CollectionCustomer>,
+    val opening: Double?,
+    val added: Double?,
+    val instalments: List<InstalmentCustomer>
+)
+
 private data class ProductPick(val templateId: Int, val name: String, val code: String?, val amount: Double, val share: Double)
 
 private data class SalesCustomer(
@@ -140,6 +168,46 @@ private fun parseCollections(json: JSONObject): List<CollectionCustomer> {
             note = parseNote(o.optJSONObject("note"))
         )
     }
+}
+
+private fun parseCollectionsData(json: JSONObject): CollectionsData {
+    val debt = json.optJSONObject("debt")
+    val arr = json.optJSONArray("instalments")
+    val instalments = if (arr == null) emptyList() else (0 until arr.length()).map { i ->
+        val o = arr.getJSONObject(i)
+        val plansArr = o.optJSONArray("plans")
+        val next = o.optJSONObject("next")
+        InstalmentCustomer(
+            partnerId = o.optInt("partnerId"),
+            name = o.optString("name"),
+            paymentTerm = o.str("paymentTerm"),
+            creditLimit = if (o.isNull("creditLimit")) null else o.optDouble("creditLimit"),
+            owed = o.optDouble("owed", 0.0),
+            limitUsedPct = if (o.isNull("limitUsedPct")) null else o.optDouble("limitUsedPct"),
+            plans = if (plansArr == null) emptyList() else (0 until plansArr.length()).map { j ->
+                val plan = plansArr.getJSONObject(j)
+                val lines = plan.optJSONArray("instalments")
+                InstalmentPlan(
+                    ref = plan.optString("ref"),
+                    date = plan.optString("date"),
+                    instalments = if (lines == null) emptyList() else (0 until lines.length()).map { k ->
+                        val line = lines.getJSONObject(k)
+                        Instalment(line.optString("due"), line.optDouble("amount", 0.0), line.optInt("lateDays"))
+                    }
+                )
+            },
+            nextDue = next?.str("due"),
+            nextAmount = next?.optDouble("amount", 0.0) ?: 0.0,
+            lateInstalments = o.optInt("lateInstalments"),
+            lateAmount = o.optDouble("lateAmount", 0.0)
+        )
+    }
+    return CollectionsData(
+        customers = parseCollections(json),
+        opening = debt?.let { if (it.isNull("opening")) null else it.optDouble("opening") },
+        added = debt?.let { if (it.isNull("added")) null else it.optDouble("added") },
+        instalments = instalments
+    )
 }
 
 private fun parsePicks(arr: org.json.JSONArray?): List<ProductPick> =
@@ -277,132 +345,373 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     )
 }
 
-// ---------------------------------------------------------------- collections
-/** "My customers' debts", customer by customer: what each owes, how late, the order to collect, and the seller's notes. */
+// ---------------------------------------------------------------- sales: one card per month
+private data class MonthFigures(val month: String, val closed: Boolean, val sales: Double, val target: Double?, val achievement: Double?, val commission: Double)
+
+private fun achievementColor(pct: Double?): Color = when {
+    pct == null -> Blue
+    pct >= 100 -> Green
+    pct >= 70 -> Amber
+    else -> Red
+}
+
+/** The Sales page's first view: each month's sales on its card; tapping a month opens its details. */
 @Composable
-fun CollectionCustomersCard(repKey: String, debtToday: Double?, collected: Double) {
+fun SalesMonthsList(repKey: String, currentMonth: String, onOpen: (String) -> Unit) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val api = LocalApiClient.current ?: return
+    var months by remember(repKey) { mutableStateOf<List<MonthFigures>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(repKey) {
+        failed = false
+        when (val res = api.fetchInsight("months", repKey)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("months")
+                months = if (arr == null) emptyList() else (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    MonthFigures(
+                        month = o.optString("month"),
+                        closed = o.optBoolean("closed"),
+                        sales = o.optDouble("sales", 0.0),
+                        target = if (o.isNull("target")) null else o.optDouble("target"),
+                        achievement = if (o.isNull("achievement")) null else o.optDouble("achievement"),
+                        commission = o.optDouble("commission", 0.0)
+                    )
+                }
+            }
+            is ApiResult.Error -> failed = true
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("مبيعاتك كل شهر", "Your sales by month"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.foreground)
+        Text(tr("دوس على أي شهر تشوف تفاصيله", "Tap a month to see its details"), fontSize = 12.sp, color = c.mutedForeground)
+        val list = months
+        when {
+            list == null && !failed -> LoadingBox(tr("جاري تحميل الشهور…", "Loading months…"))
+            list == null || list.isEmpty() -> {
+                EmptyBox(tr("مقدرناش نحمّل الشهور دلوقتي.", "Couldn't load the months right now."))
+                MonthCard(MonthFigures(currentMonth, false, 0.0, null, null, 0.0), isAr, hideFigures = true) { onOpen(currentMonth) }
+            }
+            else -> list.forEach { m -> MonthCard(m, isAr, current = m.month == currentMonth) { onOpen(m.month) } }
+        }
+    }
+}
+
+@Composable
+private fun MonthCard(m: MonthFigures, isAr: Boolean, current: Boolean = false, hideFigures: Boolean = false, onClick: () -> Unit) {
+    val c = LocalNsColors.current
+    val accent = achievementColor(m.achievement)
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = c.card,
+        border = BorderStroke(if (current) 1.5.dp else 1.dp, if (current) c.primary.copy(alpha = 0.6f) else c.border),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Icon(LucideIcons.CalendarDays, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(Format.monthLabel(m.month, isAr), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
+                    if (!m.closed) Chip(tr("الشهر الحالي", "This month"), c.primary, c.accent)
+                }
+                if (!hideFigures) {
+                    LtrText(whole(m.sales), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = c.foreground)
+                    Text(tr("عمولة ${whole(m.commission)}", "Commission ${whole(m.commission)}"), fontSize = 11.5.sp, color = c.mutedForeground)
+                }
+            }
+            if (!hideFigures && m.achievement != null) {
+                Box(modifier = Modifier.clip(CircleShape).background(accent.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    LtrText(Format.percent(m.achievement), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = accent)
+                }
+            }
+            Icon(
+                if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- customers page
+/**
+ * The Customers page ("العملاء"): customers you can sell to, customer debts (opening → added → collected), and the
+ * follow-up of what they owe (over a year late, late, not due yet, on instalments). Loads once when shown.
+ */
+@Composable
+fun CustomersSection(repKey: String, debtToday: Double?, collected: Double, sources: List<Pair<String, Double>>) {
+    val api = LocalApiClient.current ?: return
     val scope = rememberCoroutineScope()
-    var open by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var customers by remember { mutableStateOf<List<CollectionCustomer>?>(null) }
-    var filter by rememberSaveable { mutableStateOf("overdue") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var openId by remember { mutableStateOf<Int?>(null) }
+    var data by remember(repKey) { mutableStateOf<CollectionsData?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(open, reloadTick) {
-        if (!open || (customers != null && reloadTick == 0)) return@LaunchedEffect
+    LaunchedEffect(repKey, reloadTick) {
         loading = true
         failed = false
         when (val res = api.fetchInsight("collections", repKey)) {
-            is ApiResult.Success -> customers = parseCollections(res.data)
+            is ApiResult.Success -> data = parseCollectionsData(res.data)
             is ApiResult.Error -> failed = true
         }
         loading = false
     }
 
-    val rate = if (debtToday != null && debtToday > 0) collected / debtToday * 100 else null
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = c.card,
-        border = BorderStroke(1.dp, Orange.copy(alpha = 0.25f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .background(Brush.linearGradient(listOf(Orange.copy(alpha = 0.10f), Red.copy(alpha = 0.04f))))
-                .clickable { open = !open }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Orange, Red))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(LucideIcons.Users, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(tr("مديونيات عملائي", "My customers' debts"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.foreground)
-                    Text(
-                        if (open) tr("دوس تخفي القائمة", "Tap to hide the list") else tr("دوس تشوف كل عميل وتحصّل من مين الأول", "Tap to see each customer and who to collect from first"),
-                        fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = Orange, modifier = Modifier.size(20.dp))
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(tr("إجمالي المديونية النهارده", "Owed today"), fontSize = 11.sp, color = c.mutedForeground)
-                    LtrText(
-                        text = if (debtToday == null) "—" else Format.currency(debtToday, isAr),
-                        fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Orange
-                    )
-                }
-                if (rate != null) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(tr("نسبة التحصيل", "Collected"), fontSize = 11.sp, color = c.mutedForeground)
-                        LtrText(text = "${Format.number(Math.round(rate * 10) / 10.0)}%", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Green)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SalesOpportunitiesCard(repKey = repKey)
+        CustomerDebtsCard(data = data, loading = loading, debtToday = debtToday, collected = collected, sources = sources)
+        CollectionFollowUpCard(
+            data = data,
+            loading = loading,
+            failed = failed,
+            onReload = { reloadTick++ },
+            onSaveNote = { partnerId, reason, note, promise, done ->
+                scope.launch {
+                    when (val res = api.saveCustomerNote(repKey, partnerId, reason, note, promise)) {
+                        is ApiResult.Success -> {
+                            val saved = parseNote(res.data)
+                            data = data?.let { d -> d.copy(customers = d.customers.map { if (it.partnerId == partnerId) it.copy(note = saved) else it }) }
+                            done(true)
+                        }
+                        is ApiResult.Error -> done(false)
                     }
                 }
             }
-            if (rate != null) {
-                LinearProgressIndicator(
-                    progress = { (rate / 100).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                    color = Green,
-                    trackColor = Orange.copy(alpha = 0.15f)
-                )
-                Text(
-                    tr("حصّلت ${whole(collected)} الشهر ده من إجمالي مديونية ${whole(debtToday ?: 0.0)}", "Collected ${whole(collected)} this month of ${whole(debtToday ?: 0.0)} owed in total"),
-                    fontSize = 11.sp, color = c.mutedForeground
-                )
+        )
+    }
+}
+
+/** A coloured header card that opens its details below it. */
+@Composable
+private fun SectionCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    from: Color,
+    to: Color,
+    open: Boolean,
+    onToggle: () -> Unit,
+    face: @Composable () -> Unit,
+    details: @Composable () -> Unit
+) {
+    val c = LocalNsColors.current
+    Surface(shape = RoundedCornerShape(20.dp), color = c.card, border = BorderStroke(1.dp, from.copy(alpha = 0.25f)), modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(from.copy(alpha = 0.11f), to.copy(alpha = 0.04f))))
+                    .clickable(onClick = onToggle)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(from, to))), contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.foreground)
+                        Text(subtitle, fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = from, modifier = Modifier.size(20.dp))
+                }
+                face()
+            }
+            if (open) {
+                NsDivider()
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { details() }
             }
         }
     }
+}
 
-    if (!open) return
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val list = customers
-        when {
-            loading && list == null -> LoadingBox(tr("جاري تحميل مديونيات عملائك…", "Loading your customers' debts…"))
-            failed && list == null -> EmptyBox(tr("مقدرناش نحمّل البيانات دلوقتي. جرّب تاني بعد شوية.", "Couldn't load this right now. Try again in a moment."))
+@Composable
+private fun FigureLine(label: String, value: Double?, accent: Color, bold: Boolean = false, sub: String? = null) {
+    val c = LocalNsColors.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accent))
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = if (bold) 13.5.sp else 13.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, color = c.foreground)
+            if (sub != null) Text(sub, fontSize = 11.sp, color = c.mutedForeground)
         }
-        if (list != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatBox(tr("إجمالي المديونية", "Owed in total"), whole(list.sumOf { it.owed }), Blue, modifier = Modifier.weight(1f))
-                StatBox(tr("المتأخر", "Overdue"), whole(list.sumOf { it.overdue }), Red, modifier = Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatBox(tr("عملاء متأخرين", "Late customers"), list.count { it.overdue > 0 }.toString(), Orange, modifier = Modifier.weight(1f))
-                StatBox(tr("عاجل", "Urgent"), list.count { it.level == "urgent" }.toString(), Purple, modifier = Modifier.weight(1f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("overdue" to tr("المتأخرين", "Late"), "urgent" to tr("العاجل", "Urgent"), "all" to tr("الكل", "All")).forEach { (key, label) ->
-                    val selected = filter == key
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (selected) c.primary else c.muted).clickable { filter = key }.padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (selected) c.primaryForeground else c.mutedForeground)
+        LtrText(text = if (value == null) "—" else whole(value), fontSize = if (bold) 15.sp else 13.5.sp, fontWeight = FontWeight.Bold, color = if (bold) accent else c.foreground)
+    }
+}
+
+/** "مديونيات العملاء": total owed this month on the face; opening, added during the month, collected and the rate inside. */
+@Composable
+private fun CustomerDebtsCard(data: CollectionsData?, loading: Boolean, debtToday: Double?, collected: Double, sources: List<Pair<String, Double>>) {
+    val c = LocalNsColors.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    val opening = data?.opening
+    val added = data?.added
+    val total = if (opening != null && added != null) opening + added else null
+    val rate = total?.takeIf { it > 0 }?.let { collected / it * 100 }
+    SectionCard(
+        title = tr("مديونيات العملاء", "Customer debts"),
+        subtitle = tr("أول المدة · خلال الشهر · التحصيل", "Opening · this month · collected"),
+        icon = LucideIcons.Wallet,
+        from = Orange,
+        to = Red,
+        open = open,
+        onToggle = { open = !open },
+        face = {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr("إجمالي المديونية", "Total owed"), fontSize = 11.sp, color = c.mutedForeground)
+                    when {
+                        total != null -> LtrText(whole(total), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Orange)
+                        loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Orange)
+                        else -> LtrText(if (debtToday == null) "—" else whole(debtToday), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Orange)
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { reloadTick++ }, enabled = !loading) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = tr("تحديث", "Refresh"), tint = c.mutedForeground)
+                if (rate != null) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(tr("اتحصّل", "Collected"), fontSize = 11.sp, color = c.mutedForeground)
+                        LtrText("${Format.number(Math.round(rate * 10) / 10.0)}%", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Green)
+                    }
                 }
             }
-            SearchField(query) { query = it }
-            val shown = list.filter {
-                (filter == "all" || (filter == "urgent" && it.level == "urgent") || (filter == "overdue" && it.overdue > 0)) &&
-                    (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true))
+        }
+    ) {
+        FigureLine(tr("المديونية أول المدة", "Owed at the start of the month"), opening, Blue, sub = tr("اللي كان على عملائك يوم 1", "What your customers owed on day 1"))
+        FigureLine(tr("المديونية خلال الشهر", "Added during the month"), added, Purple, sub = tr("فواتير الشهر بعد المرتجعات", "This month's invoices after returns"))
+        NsDivider()
+        FigureLine(tr("إجمالي المديونية", "Total owed"), total, Orange, bold = true)
+        FigureLine(tr("التحصيل", "Collected"), collected, Green, bold = true)
+        sources.filter { it.second != 0.0 }.forEach { (label, amount) ->
+            Row(modifier = Modifier.fillMaxWidth().padding(start = 18.dp)) {
+                Text("• $label", fontSize = 11.5.sp, color = c.mutedForeground, modifier = Modifier.weight(1f))
+                LtrText(whole(amount), fontSize = 11.5.sp, color = c.mutedForeground)
             }
+        }
+        if (rate != null) {
+            Surface(shape = RoundedCornerShape(14.dp), color = Green.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("نسبة التحصيل من إجمالي المديونية", "Collected of total owed"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, modifier = Modifier.weight(1f))
+                        LtrText("${Format.number(Math.round(rate * 10) / 10.0)}%", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Green)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (rate / 100).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                        color = Green,
+                        trackColor = Orange.copy(alpha = 0.15f)
+                    )
+                }
+            }
+        }
+        if (debtToday != null) FigureLine(tr("الباقي على عملائك النهارده", "Still owed today"), debtToday, Red)
+        if (data == null && !loading) EmptyBox(tr("مقدرناش نحمّل حركة المديونية دلوقتي.", "Couldn't load the debt movement right now."))
+    }
+}
+
+private enum class FollowGroup { VERY_OLD, LATE, NOT_DUE, INSTALMENTS }
+
+/** "متابعة وتحصيل مديونية العملاء": counts on the face; inside, customers by how late they are, and instalment customers. */
+@Composable
+private fun CollectionFollowUpCard(
+    data: CollectionsData?,
+    loading: Boolean,
+    failed: Boolean,
+    onReload: () -> Unit,
+    onSaveNote: (Int, String?, String, String?, (Boolean) -> Unit) -> Unit
+) {
+    val c = LocalNsColors.current
+    val isAr = LocalIsArabic.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    var group by rememberSaveable { mutableStateOf(FollowGroup.VERY_OLD) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var openId by remember { mutableStateOf<Int?>(null) }
+    val list = data?.customers.orEmpty()
+    val veryOld = list.filter { it.overdue > 0 && it.oldestOverdueDays > 365 }
+    val late = list.filter { it.overdue > 0 && it.oldestOverdueDays <= 365 }
+    val notDue = list.filter { it.overdue <= 0 }
+    val instalments = data?.instalments.orEmpty()
+
+    SectionCard(
+        title = tr("متابعة وتحصيل مديونية العملاء", "Debt follow-up & collection"),
+        subtitle = tr("مين متأخر، مين لسه مااستحقش، والتقسيط", "Who's late, who's not due yet, instalments"),
+        icon = LucideIcons.Users,
+        from = Purple,
+        to = Red,
+        open = open,
+        onToggle = { open = !open },
+        face = {
+            if (data == null) {
+                if (loading) LoadingBox(tr("جاري التحميل…", "Loading…"))
+                else if (failed) EmptyBox(tr("مقدرناش نحمّل البيانات دلوقتي.", "Couldn't load this right now."))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatBox(tr("عليهم تأخير", "Late"), (veryOld.size + late.size).toString(), Red, modifier = Modifier.weight(1f))
+                    StatBox(tr("غير مستحقة", "Not due"), notDue.size.toString(), Green, modifier = Modifier.weight(1f))
+                    StatBox(tr("كل المدينين", "All debtors"), list.size.toString(), Blue, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    ) {
+        if (data == null) return@SectionCard
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                Triple(FollowGroup.VERY_OLD, tr("عاجل (+سنة)", "Urgent (1y+)"), veryOld.size to Red),
+                Triple(FollowGroup.LATE, tr("متأخرين", "Late"), late.size to Orange),
+                Triple(FollowGroup.NOT_DUE, tr("غير مستحقة", "Not due"), notDue.size to Green),
+                Triple(FollowGroup.INSTALMENTS, tr("تقسيط", "Instalments"), instalments.size to Purple)
+            ).forEach { (key, label, meta) ->
+                val (count, color) = meta
+                val selected = group == key
+                Row(
+                    modifier = Modifier.clip(CircleShape).background(if (selected) color else color.copy(alpha = 0.10f)).clickable { group = key; openId = null }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else color)
+                    LtrText(count.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else color)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f)) { SearchField(query) { query = it } }
+            IconButton(onClick = onReload, enabled = !loading) {
+                Icon(Icons.Outlined.Refresh, contentDescription = tr("تحديث", "Refresh"), tint = c.mutedForeground)
+            }
+        }
+        val match = { name: String -> query.isBlank() || name.contains(query.trim(), ignoreCase = true) }
+        if (group == FollowGroup.INSTALMENTS) {
+            val shown = instalments.filter { match(it.name) }
+            if (shown.isEmpty()) {
+                EmptyBox(tr("مفيش عملاء عليهم تقسيط.", "No instalment customers."))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatBox(tr("عليهم", "Owed"), whole(shown.sumOf { it.owed }), Purple, modifier = Modifier.weight(1f))
+                    StatBox(tr("أقساط متأخرة", "Late instalments"), whole(shown.sumOf { it.lateAmount }), Red, modifier = Modifier.weight(1f))
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = c.card, border = BorderStroke(1.dp, c.border), modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        shown.forEachIndexed { index, row ->
+                            if (index > 0) NsDivider()
+                            InstalmentRow(row, open = openId == row.partnerId, onToggle = { openId = if (openId == row.partnerId) null else row.partnerId }, isAr = isAr)
+                        }
+                    }
+                }
+            }
+        } else {
+            val (rows, accent) = when (group) {
+                FollowGroup.VERY_OLD -> veryOld to Red
+                FollowGroup.LATE -> late to Orange
+                else -> notDue to Green
+            }
+            val shown = rows.filter { match(it.name) }
             if (shown.isEmpty()) {
                 EmptyBox(tr("مفيش عملاء هنا.", "No customers here."))
             } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatBox(tr("عليهم", "Owed"), whole(shown.sumOf { it.owed }), accent, modifier = Modifier.weight(1f))
+                    if (group != FollowGroup.NOT_DUE) StatBox(tr("المتأخر منه", "Of it late"), whole(shown.sumOf { it.overdue }), Red, modifier = Modifier.weight(1f))
+                }
                 Surface(shape = RoundedCornerShape(16.dp), color = c.card, border = BorderStroke(1.dp, c.border), modifier = Modifier.fillMaxWidth()) {
                     Column {
                         shown.forEachIndexed { index, row ->
@@ -410,35 +719,85 @@ fun CollectionCustomersCard(repKey: String, debtToday: Double?, collected: Doubl
                             CollectionRow(
                                 row = row,
                                 rank = index + 1,
+                                accent = accent,
                                 open = openId == row.partnerId,
                                 onToggle = { openId = if (openId == row.partnerId) null else row.partnerId },
-                                onSave = { reason, note, promise, done ->
-                                    scope.launch {
-                                        when (val res = api.saveCustomerNote(repKey, row.partnerId, reason, note, promise)) {
-                                            is ApiResult.Success -> {
-                                                val saved = parseNote(res.data)
-                                                customers = customers?.map { if (it.partnerId == row.partnerId) it.copy(note = saved) else it }
-                                                done(true)
-                                            }
-                                            is ApiResult.Error -> done(false)
-                                        }
-                                    }
-                                },
+                                onSave = { reason, note, promise, done -> onSaveNote(row.partnerId, reason, note, promise, done) },
                                 isAr = isAr
                             )
                         }
                     }
                 }
             }
-            HowItWorks(
-                listOf(
-                    tr("من أودو: كل فاتورة مفتوحة لعملائك، مخصوم منها الدفعات والمرتجعات اللي لسه ماتربطتش بفاتورة (بتسدّد أقدم الفواتير الأول).", "From Odoo: every open invoice of your customers, minus payments and credit notes not yet matched (they settle the oldest invoices first)."),
-                    tr("الفاتورة بتبقى متأخرة من اليوم اللي بعد تاريخ استحقاقها.", "An invoice is late from the day after its due date."),
-                    tr("ترتيب التحصيل = كل مبلغ متأخر × عمره: ×1 لحد 30 يوم، ×1.5 لحد 60، ×2 لحد 90، ×3 أكتر من 90.", "Order to collect = each late amount × its age: ×1 up to 30 days, ×1.5 up to 60, ×2 up to 90, ×3 over 90."),
-                    tr("\"حصّل الأول\" = متأخر أكتر من 60 يوم أو من أعلى خُمس القائمة. \"متابعة\" = عليه متأخر. \"لسه مااستحقش\" = مفيش حاجة عدّت ميعادها.", "\"Collect first\" = late over 60 days or in the top fifth. \"Follow up\" = something is late. \"Not due yet\" = nothing past due."),
-                    tr("ميعاد الدفع اللي بتكتبه: لو لسه ماجاش الأولوية بتقل للنص، ولو عدى والفلوس لسه متأخرة بتزيد النص (\"وعد اتأخر\"). أودو مش بيتغير خالص.", "Your promised date: ahead → priority halves; passed and still late → priority up by half (\"Promise missed\"). Odoo is never changed.")
-                )
+        }
+        HowItWorks(
+            listOf(
+                tr("من أودو: كل فاتورة مفتوحة لعملائك، مخصوم منها الدفعات والمرتجعات اللي لسه ماتربطتش بفاتورة (بتسدّد أقدم الفواتير الأول).", "From Odoo: every open invoice of your customers, minus payments and credit notes not yet matched (they settle the oldest invoices first)."),
+                tr("عاجل = عنده فاتورة متأخرة أكتر من سنة. متأخرين = عليه متأخر أقل من سنة. غير مستحقة = مفيش حاجة عدّت ميعادها.", "Urgent = an invoice over a year late. Late = something late, under a year. Not due = nothing past due."),
+                tr("الترتيب جوه كل مجموعة = كل مبلغ متأخر × عمره: ×1 لحد 30 يوم، ×1.5 لحد 60، ×2 لحد 90، ×3 أكتر من 90.", "Order within each group = each late amount × its age: ×1 up to 30 days, ×1.5 up to 60, ×2 up to 90, ×3 over 90."),
+                tr("التقسيط = فاتورة متقسمة على أكتر من ميعاد استحقاق، أو شروط دفع اسمها تقسيط. الليمت = حد الائتمان المسجّل للعميل في أودو.", "Instalments = an invoice split over several due dates, or payment terms named as instalments. Limit = the customer's credit limit in Odoo."),
+                tr("ميعاد الدفع اللي بتكتبه: لو لسه ماجاش الأولوية بتقل للنص، ولو عدى والفلوس لسه متأخرة بتزيد النص. أودو مش بيتغير خالص.", "Your promised date: ahead → priority halves; passed and still late → up by half. Odoo is never changed.")
             )
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InstalmentRow(row: InstalmentCustomer, open: Boolean, onToggle: () -> Unit, isAr: Boolean) {
+    val c = LocalNsColors.current
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(row.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.paymentTerm?.let { Chip(it, Purple, Purple.copy(alpha = 0.10f)) }
+                    if (row.lateInstalments > 0) Chip(tr("${row.lateInstalments} قسط متأخر", "${row.lateInstalments} late"), Red, Red.copy(alpha = 0.10f))
+                    else Chip(tr("منتظم في الأقساط", "On schedule"), Green, Green.copy(alpha = 0.12f))
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(tr("عليه", "Owes"), fontSize = 10.sp, color = c.mutedForeground)
+                LtrText(whole(row.owed), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Purple)
+            }
+        }
+        if (row.nextDue != null) {
+            Text(tr("القسط الجاي ${shortDate(row.nextDue, true)} · ${whole(row.nextAmount)}", "Next instalment ${shortDate(row.nextDue, false)} · ${whole(row.nextAmount)}"), fontSize = 11.5.sp, color = c.mutedForeground)
+        }
+        if (row.creditLimit != null) {
+            val used = ((row.limitUsedPct ?: 0.0) / 100).toFloat()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LinearProgressIndicator(
+                    progress = { used.coerceIn(0f, 1f) },
+                    modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
+                    color = if (used > 1f) Red else if (used > 0.8f) Amber else Teal,
+                    trackColor = c.muted
+                )
+                Text(
+                    tr("الليمت ${whole(row.creditLimit)} · ${Format.number(Math.round((row.limitUsedPct ?: 0.0) * 10) / 10.0)}%", "Limit ${whole(row.creditLimit)} · ${Format.number(Math.round((row.limitUsedPct ?: 0.0) * 10) / 10.0)}%"),
+                    fontSize = 11.sp, color = c.mutedForeground
+                )
+            }
+        } else {
+            Text(tr("مفيش ليمت مسجّل في أودو", "No credit limit set in Odoo"), fontSize = 11.sp, color = c.mutedForeground)
+        }
+        if (open) {
+            row.plans.forEach { plan ->
+                Surface(shape = RoundedCornerShape(12.dp), color = c.muted.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${plan.ref} · ${shortDate(plan.date, isAr)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
+                        plan.instalments.forEach { line ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (line.lateDays > 0) Red else Teal))
+                                Spacer(Modifier.width(8.dp))
+                                Text(shortDate(line.due, isAr), fontSize = 12.sp, color = c.foreground, modifier = Modifier.weight(1f))
+                                if (line.lateDays > 0) Text(tr("متأخر ${line.lateDays} يوم", "${line.lateDays} days late"), fontSize = 11.sp, color = Red, modifier = Modifier.padding(end = 8.dp))
+                                LtrText(whole(line.amount), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -448,6 +807,7 @@ fun CollectionCustomersCard(repKey: String, debtToday: Double?, collected: Doubl
 private fun CollectionRow(
     row: CollectionCustomer,
     rank: Int,
+    accent: Color,
     open: Boolean,
     onToggle: () -> Unit,
     onSave: (String?, String, String?, (Boolean) -> Unit) -> Unit,
@@ -459,7 +819,7 @@ private fun CollectionRow(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            RankBadge(rank, when (row.level) { "urgent" -> Red; "follow" -> Orange; else -> Green })
+            RankBadge(rank, accent)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
