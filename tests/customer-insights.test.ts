@@ -51,7 +51,7 @@ describe("sales opportunities", () => {
       return { partnerId, partnerName: name, date: date.toISOString().slice(0, 10), amount };
     });
 
-  it("flags a regular customer who went silent, with what to offer", () => {
+  it("flags an active customer who went silent, with what to offer", () => {
     // Bought every month from Dec 2024 to Aug 2026, then nothing.
     const invoices = [...monthly(1, "Regular", "2024-12-10", 21, 50_000), ...monthly(2, "Steady", "2024-12-15", 24, 20_000)];
     const products24 = [
@@ -71,7 +71,7 @@ describe("sales opportunities", () => {
     expect(result.opportunities.some((row) => row.partnerId === 2)).toBe(false); // still buying every month
   });
 
-  it("doesn't call a customer regular who bought often but not in the last year", () => {
+  it("doesn't call a customer active who bought often but not in the last year", () => {
     const invoices = monthly(4, "Gone", "2025-09-01", 3, 30_000).map((row, index) => ({ ...row, date: `2025-09-${String(1 + index * 9).padStart(2, "0")}` }));
     const gone = salesOpportunities(invoices, [], [], [], new Set(), today).opportunities[0];
     expect(gone.cycleDays).toBe(9);
@@ -80,12 +80,28 @@ describe("sales opportunities", () => {
     expect(gone.signals).toContain("silent");
   });
 
+  it("compares this year with the same months last year, with monthly averages", () => {
+    const invoices = [
+      { partnerId: 9, partnerName: "Year", date: "2025-03-01", amount: 120_000 },
+      { partnerId: 9, partnerName: "Year", date: "2025-12-20", amount: 500_000 }, // after the same day last year: not compared
+      { partnerId: 9, partnerName: "Year", date: "2026-03-01", amount: 60_000 },
+      { partnerId: 9, partnerName: "Year", date: "2026-10-01", amount: 30_000 },
+    ];
+    const row = salesOpportunities(invoices, [], [], [], new Set(), "2026-12-08").opportunities[0];
+    expect(row.thisYear).toBe(90_000);
+    expect(row.lastYear).toBe(120_000);
+    expect(row.months).toBe(11.3);
+    expect(row.change).toBe(-25);
+    expect(row.signals).toContain("yearlyDrop");
+    expect(row.avgThisYear).toBeCloseTo(90_000 / 11.3, 1);
+  });
+
   it("flags a yearly drop and deprioritises customers to collect from first", () => {
     const invoices = [...monthly(3, "Dropping", "2024-12-20", 12, 100_000), ...monthly(3, "Dropping", "2025-12-20", 12, 40_000)];
     const plain = salesOpportunities(invoices, [], [], [], new Set(), today).opportunities[0];
     expect(plain.signals).toEqual(["yearlyDrop"]);
     expect(plain.change).toBe(-60);
-    expect(plain.value).toBe(720_000);
+    expect(plain.value).toBe(660_000); // 11 same months: 1.1M last year vs 440k this year
     const held = salesOpportunities(invoices, [], [], [], new Set([3]), today).opportunities[0];
     expect(held.collectFirst).toBe(true);
     expect(held.score).toBeCloseTo(plain.score * 0.3);

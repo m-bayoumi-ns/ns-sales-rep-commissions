@@ -13,8 +13,8 @@
  * Sales: which of the seller's customers to visit, and what to offer them.
  *   - From 24 months of the seller's invoices: sales in the last 12 months vs the 12 before, the months
  *     with purchases, the last purchase date and the buying cycle (average days between purchases).
- *   - "Regular" customer (judged on the last 12 months only): bought in 4+ of those months, or 3+ times in them
- *     every ≤ 90 days on average. Someone who bought often long ago but not in the last year is not regular.
+ *   - "Active" customer (judged on the last 12 months only): bought in 4+ of those months, or 3+ times in them
+ *     every ≤ 90 days on average. Someone who bought often long ago but not in the last year is not active.
  *   - Signals: no purchase for over 60 days; late for their own cycle (1.5× their usual gap); yearly drop
  *     (last 12 months at least 20 % below the 12 before).
  *   - Opportunity value = the bigger of the yearly drop (EGP) and the purchases missed since their last
@@ -208,9 +208,16 @@ export type SalesSignal = "silent" | "lateForCycle" | "yearlyDrop";
 export type SalesCustomer = {
   partnerId: number;
   name: string;
-  last12: number;
-  prev12: number;
-  /** last12 vs prev12, % (null without a previous year). */
+  /** Bought this year so far (1 January → today). */
+  thisYear: number;
+  /** Bought last year over the same months (1 January → the same day last year). */
+  lastYear: number;
+  /** Months those two periods cover (the same for both), e.g. 11.3 on 10 December. */
+  months: number;
+  /** Monthly averages: thisYear ÷ months and lastYear ÷ months. */
+  avgThisYear: number;
+  avgLastYear: number;
+  /** thisYear vs lastYear (same months), % (null without purchases last year). */
   change: number | null;
   activeMonths12: number;
   lastPurchase: string;
@@ -242,6 +249,12 @@ export function salesOpportunities(
     return date.toISOString().slice(0, 10);
   };
   const oneYearAgo = year(1);
+  // The two years are compared over the same months: 1 January → today, and the same stretch last year.
+  const thisYearStart = `${today.slice(0, 4)}-01-01`;
+  const lastYearStart = `${Number(today.slice(0, 4)) - 1}-01-01`;
+  const todayDate = new Date(`${today}T00:00:00Z`);
+  const monthDays = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 1, 0)).getUTCDate();
+  const months = Math.round((todayDate.getUTCMonth() + todayDate.getUTCDate() / monthDays) * 10) / 10;
   const byPartner = Map.groupBy(invoices, (row) => row.partnerId);
   const p24 = Map.groupBy(products24, (row) => row.partnerId);
   const p12 = Map.groupBy(products12, (row) => row.partnerId);
@@ -250,8 +263,10 @@ export function salesOpportunities(
   for (const [partnerId, rows] of byPartner) {
     const sales = rows.filter((row) => row.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
     if (!sales.length) continue;
-    const last12 = round(rows.filter((row) => row.date > oneYearAgo).reduce((sum, row) => sum + row.amount, 0));
-    const prev12 = round(rows.filter((row) => row.date <= oneYearAgo).reduce((sum, row) => sum + row.amount, 0));
+    const thisYear = round(rows.filter((row) => row.date >= thisYearStart && row.date <= today).reduce((sum, row) => sum + row.amount, 0));
+    const lastYear = round(rows.filter((row) => row.date >= lastYearStart && row.date <= oneYearAgo).reduce((sum, row) => sum + row.amount, 0));
+    const avgThisYear = months > 0 ? round(thisYear / months) : 0;
+    const avgLastYear = months > 0 ? round(lastYear / months) : 0;
     const days = [...new Set(sales.map((row) => row.date))];
     const gaps = days.slice(1).map((day, index) => daysBetween(days[index], day));
     const cycleDays = gaps.length ? Math.round(gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length) : null;
@@ -265,11 +280,11 @@ export function salesOpportunities(
     const signals: SalesSignal[] = [];
     if (daysSince > 60) signals.push("silent");
     if (cycleDays != null && daysSince > cycleDays * 1.5 && daysSince > 30) signals.push("lateForCycle");
-    const change = prev12 > 0 ? round(((last12 - prev12) / prev12) * 100) : null;
+    const change = lastYear > 0 ? round(((thisYear - lastYear) / lastYear) * 100) : null;
     if (change != null && change <= -20) signals.push("yearlyDrop");
-    const monthly = (last12 + prev12) / 24;
+    const monthly = (avgThisYear + avgLastYear) / 2;
     const monthsLate = Math.min(6, Math.max(0, (daysSince - (cycleDays ?? 30)) / 30));
-    const value = round(Math.max(prev12 - last12, monthly * monthsLate, 0));
+    const value = round(Math.max(lastYear - thisYear, monthly * monthsLate, 0));
     const collectFirst = overdue60.has(partnerId);
     const score = round(value * (regular ? 1.5 : 1) * (collectFirst ? 0.3 : 1));
     const top = (p12.get(partnerId) ?? []).filter((row) => row.amount > 0).sort((a, b) => b.amount - a.amount);
@@ -287,8 +302,11 @@ export function salesOpportunities(
     all.push({
       partnerId,
       name: sales[sales.length - 1].partnerName || rows[0].partnerName,
-      last12,
-      prev12,
+      thisYear,
+      lastYear,
+      months,
+      avgThisYear,
+      avgLastYear,
       change,
       activeMonths12,
       lastPurchase,

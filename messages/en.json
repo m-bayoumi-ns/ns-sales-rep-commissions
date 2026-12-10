@@ -1224,10 +1224,10 @@
     "salesTitle": "Customers you can sell to",
     "salesSub": "Who stopped buying, who's late for their usual order, who's down on last year — and what to offer them",
     "customers24": "Customers (24 months)",
-    "regulars": "Regular buyers",
+    "regulars": "Active",
     "opportunities": "To visit",
     "noOpportunities": "No customers need a visit right now.",
-    "regular": "Regular",
+    "regular": "Active",
     "signal": {
       "silent": "No purchase for {days} days",
       "lateForCycle": "Late for their usual order",
@@ -1237,17 +1237,18 @@
     "lastBought": "Last bought {date} ({days} days ago)",
     "cycle": "usually every ~{days} days",
     "activeMonths": "{count, plural, one {bought in # month} other {bought in # months}} of the last 12",
-    "yearCompare": "Last 12 months {last} · the 12 before {prev}",
+    "yearCompare": "This year ({months} months) {now} · same months last year {before}",
     "toWin": "To win back",
     "topProducts": "Buys most (last 12 months)",
     "stoppedProducts": "Used to buy, nothing in 3 months",
     "noTopProducts": "No purchases in the last 12 months.",
     "noStopped": "Still buying all their usual products.",
     "howSales1": "From Odoo, your posted invoices and credit notes of the last 24 months (net of tax), customer by customer.",
-    "howSales2": "Regular buyer = in the last 12 months: bought in 4 or more months, or 3+ times every 90 days or less on average. Someone who bought often long ago but not this year isn't regular. Their usual cycle = the average days between their purchase dates.",
-    "howSales3": "A customer shows up when: no purchase for over 60 days; or late for their own cycle (more than 1.5× their usual gap); or the last 12 months are 20% or more below the 12 before.",
-    "howSales4": "To win back = the bigger of: the drop on last year (EGP), or their average month × the months they're late beyond their cycle (at most 6).",
-    "howSales5": "Order = that amount, ×1.5 for a regular buyer. Customers with debt late over 60 days drop down (×0.3) and get \"Collect before selling on credit\" — collect first, then sell.",
-    "howSales6": "Open a customer to see the products they buy most (share of their last 12 months) and the products they bought in the 24 months but not at all in the last 3 — the first things to offer."
+    "howSales2": "Active customer = in the last 12 months: bought in 4 or more months, or 3+ times every 90 days or less on average. Someone who bought often long ago but not this year isn't active. Their usual cycle = the average days between their purchase dates.",
+    "howSales3": "A customer shows here if: no purchase for over 60 days, late for their cycle (over 1.5× their usual gap), or this year so far is 20% or more below the same months last year.",
+    "howSales4": "\"To win back\" = the larger of: the drop on the same months last year (EGP), or their monthly average (of both years) × the months they're late after their cycle (up to 6).",
+    "howSales5": "Order = that amount, ×1.5 for an active customer. Customers with debt late over 60 days drop down (×0.3) and get \"Collect before selling on credit\" — collect first, then sell.",
+    "howSales6": "Open a customer to see the products they buy most (share of their last 12 months) and the products they bought in the 24 months but not at all in the last 3 — the first things to offer.",
+    "monthlyAvg": "Monthly average: this year {now} · last year {before}"
   }
 }

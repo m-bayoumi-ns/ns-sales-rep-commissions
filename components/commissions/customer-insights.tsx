@@ -427,7 +427,10 @@ function SalesRow({ row, rank, locale, open, onToggle }: { row: SalesCustomer; r
             {` · ${t("activeMonths", { count: row.activeMonths12 })}`}
           </span>
           <span className="text-[11px] text-muted-foreground">
-            {t("yearCompare", { last: formatNumber(Math.round(row.last12)), prev: formatNumber(Math.round(row.prev12)) })}
+            {t("yearCompare", { months: row.months, now: formatNumber(Math.round(row.thisYear)), before: formatNumber(Math.round(row.lastYear)) })}
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {t("monthlyAvg", { now: formatNumber(Math.round(row.avgThisYear)), before: formatNumber(Math.round(row.avgLastYear)) })}
           </span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
