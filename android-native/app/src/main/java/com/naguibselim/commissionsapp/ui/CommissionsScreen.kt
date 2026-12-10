@@ -138,6 +138,8 @@ fun CommissionsScreen(
             .fillMaxSize()
             .background(c.background)
     ) {
+        val pageLoading = remember { mutableStateOf(false) }
+        CompositionLocalProvider(LocalPageLoading provides pageLoading) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -175,7 +177,8 @@ fun CommissionsScreen(
                     val showStatus = section == SellerSection.SUMMARY || payload.detail == null
 
                     // Top MonthBar matching Screenshots 1, 2, 3, 4 + Lightbulb Day/Night switcher next to Notifications
-                    FilterActionRow(
+                    // (hidden while a page shows its full-page loader)
+                    if (!pageLoading.value) FilterActionRow(
                         payload = payload,
                         showStatus = showStatus,
                         unreadCount = notifications.unread,
@@ -289,6 +292,7 @@ fun CommissionsScreen(
                     }
                 }
             }
+        }
         }
     }
 

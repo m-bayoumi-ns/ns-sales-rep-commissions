@@ -51,6 +51,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +145,28 @@ fun NsGroupCard(
             )
         }
     }
+}
+
+/**
+ * Page-level loading: a page whose data is still loading shows only the app's loader (no month bar, no cards),
+ * like the app's first load. The page sets it with [ReportPageLoading]; the Commissions screen reads it.
+ */
+val LocalPageLoading = compositionLocalOf<MutableState<Boolean>> { mutableStateOf(false) }
+
+@Composable
+fun ReportPageLoading(loading: Boolean) {
+    val state = LocalPageLoading.current
+    DisposableEffect(loading) {
+        state.value = loading
+        onDispose { state.value = false }
+    }
+}
+
+/** The app's loader, centred on the page. */
+@Composable
+fun PageLoader() {
+    val height = LocalConfiguration.current.screenHeightDp
+    NsLoadingCard(modifier = Modifier.fillMaxWidth().height((height - 190).coerceAtLeast(240).dp))
 }
 
 /** A full-width tile: coloured icon, title and subtitle, optional red count, and an arrow (or a lock). */

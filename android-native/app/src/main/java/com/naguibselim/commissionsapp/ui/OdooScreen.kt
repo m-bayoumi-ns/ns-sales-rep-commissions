@@ -114,6 +114,9 @@ import kotlinx.coroutines.launch
  */
 private data class OdooTile(val path: String, val icon: ImageVector, val color: Color, val ar: String, val en: String, val subAr: String, val subEn: String)
 
+/** Support on WhatsApp (the same number as on the sign-in page). */
+private const val SUPPORT_WHATSAPP = "201277909022"
+
 /** Last item: the seller's account in our app (password, language, theme, sign-out) — not an Odoo page. */
 private val ACCOUNT_TILE = OdooTile("account", LucideIcons.UserCog, Color(0xFF744C27), "الحساب", "Account", "كلمة السر واللغة والمظهر والخروج", "Password, language, theme and sign-out")
 
@@ -207,6 +210,15 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
                     }
                 }
             }
+        }
+        NsTileRow(
+            icon = LucideIcons.WhatsApp,
+            color = Color(0xFF25D366),
+            title = tr("للدعم والاستفسار", "Support & questions"),
+            subtitle = tr("كلّمنا على واتساب", "Message us on WhatsApp")
+        ) {
+            val text = Uri.encode("السلام عليكم، عندي استفسار بخصوص تطبيق عمولات نجيب سليم.")
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$SUPPORT_WHATSAPP?text=$text"))) }
         }
         NsTileRow(
             icon = ACCOUNT_TILE.icon, color = ACCOUNT_TILE.color, title = if (isAr) ACCOUNT_TILE.ar else ACCOUNT_TILE.en,

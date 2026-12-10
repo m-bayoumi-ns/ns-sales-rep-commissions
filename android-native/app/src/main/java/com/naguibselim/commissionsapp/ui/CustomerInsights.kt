@@ -52,6 +52,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -290,12 +291,17 @@ private fun Chip(text: String, fg: Color, bg: Color) {
 }
 
 @Composable
-private fun StatBox(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+private fun StatBox(label: String, value: String, accent: Color, modifier: Modifier = Modifier, onBrown: Boolean = false) {
     val c = LocalNsColors.current
-    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = c.accent.copy(alpha = 0.55f), border = BorderStroke(1.dp, c.border)) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (onBrown) Color.White.copy(alpha = 0.12f) else c.accent.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, if (onBrown) Color.White.copy(alpha = 0.18f) else c.border)
+    ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(text = label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LtrText(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = accent)
+            Text(text = label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = if (onBrown) Color.White.copy(alpha = 0.75f) else c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LtrText(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (onBrown) Color.White else accent)
         }
     }
 }
@@ -321,12 +327,6 @@ private fun HowItWorks(points: List<String>) {
             if (open) points.forEach { Text(text = "• $it", fontSize = 11.5.sp, color = c.mutedForeground, lineHeight = 17.sp) }
         }
     }
-}
-
-/** The app's own loader (NS mark in a spinning ring). */
-@Composable
-private fun LoadingBox() {
-    NsLoadingCard(modifier = Modifier.fillMaxWidth().height(140.dp))
 }
 
 @Composable
@@ -386,8 +386,10 @@ fun SalesMonthsList(repKey: String, currentMonth: String, onOpen: (String) -> Un
             is ApiResult.Error -> failed = true
         }
     }
-    if (months == null && !failed) {
-        LoadingBox()
+    val pending = months == null && !failed
+    ReportPageLoading(pending)
+    if (pending) {
+        PageLoader()
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -395,7 +397,6 @@ fun SalesMonthsList(repKey: String, currentMonth: String, onOpen: (String) -> Un
         Text(tr("دوس على أي شهر تشوف تفاصيله", "Tap a month to see its details"), fontSize = 12.sp, color = c.mutedForeground)
         val list = months
         when {
-            list == null && !failed -> Unit
             list == null || list.isEmpty() -> {
                 EmptyBox(tr("مقدرناش نحمّل الشهور دلوقتي.", "Couldn't load the months right now."))
                 MonthCard(MonthFigures(currentMonth, false, 0.0, null, null, 0.0), isAr, hideFigures = true) { onOpen(currentMonth) }
@@ -457,6 +458,13 @@ fun CustomersSection(repKey: String, debtToday: Double?, collected: Double, sour
     var failed by remember { mutableStateOf(false) }
     var data by remember(repKey) { mutableStateOf<CollectionsData?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    var firstDone by remember(repKey) { mutableStateOf(false) }
+    // Customers you can sell to (its own analysis), loaded together with the debts.
+    var salesData by remember(repKey) { mutableStateOf<JSONObject?>(null) }
+    var salesLoading by remember { mutableStateOf(false) }
+    var salesFailed by remember { mutableStateOf(false) }
+    var salesTick by remember { mutableIntStateOf(0) }
+    var salesFirstDone by remember(repKey) { mutableStateOf(false) }
 
     LaunchedEffect(repKey, reloadTick) {
         loading = true
@@ -466,10 +474,29 @@ fun CustomersSection(repKey: String, debtToday: Double?, collected: Double, sour
             is ApiResult.Error -> failed = true
         }
         loading = false
+        firstDone = true
+    }
+    LaunchedEffect(repKey, salesTick) {
+        salesLoading = true
+        salesFailed = false
+        when (val res = api.fetchInsight("sales", repKey)) {
+            is ApiResult.Success -> salesData = res.data
+            is ApiResult.Error -> salesFailed = true
+        }
+        salesLoading = false
+        salesFirstDone = true
+    }
+
+    // Nothing shows until both are in: the page shows the app's loader meanwhile.
+    val pending = !firstDone || !salesFirstDone
+    ReportPageLoading(pending)
+    if (pending) {
+        PageLoader()
+        return
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SalesOpportunitiesCard(repKey = repKey)
+        SalesOpportunitiesCard(data = salesData, loading = salesLoading, failed = salesFailed, onReload = { salesTick++ })
         CustomerDebtsCard(data = data, loading = loading, debtToday = debtToday, collected = collected, sources = sources)
         CollectionFollowUpCard(
             data = data,
@@ -504,21 +531,25 @@ private fun SectionCard(
     details: @Composable () -> Unit
 ) {
     val c = LocalNsColors.current
-    Surface(shape = RoundedCornerShape(20.dp), color = c.card, border = BorderStroke(1.dp, c.border), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(22.dp), color = c.card, border = BorderStroke(1.dp, c.border), shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
             Column(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(c.collectionsStart, c.collectionsMid, c.collectionsEnd)))
+                    .clickable(onClick = onToggle)
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = c.primary, modifier = Modifier.size(18.dp))
+                    Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.foreground)
-                        Text(subtitle, fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(subtitle, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(20.dp))
+                    Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 face()
             }
@@ -562,14 +593,16 @@ private fun CustomerDebtsCard(data: CollectionsData?, loading: Boolean, debtToda
         face = {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(tr("المديونية الحالية", "Owed now"), fontSize = 11.sp, color = c.mutedForeground)
-                    LtrText(if (debtToday == null) "—" else whole(debtToday), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = c.foreground)
-                    Text(tr("الباقي بعد التحصيل", "Left after collections"), fontSize = 11.sp, color = c.mutedForeground)
+                    Text(tr("المديونية الحالية", "Owed now"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
+                    LtrText(if (debtToday == null) "—" else whole(debtToday), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text(tr("الباقي بعد التحصيل", "Left after collections"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
                 }
                 if (rate != null) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(tr("اتحصّل", "Collected"), fontSize = 11.sp, color = c.mutedForeground)
-                        LtrText(Format.percent(rate), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Green)
+                        Text(tr("اتحصّل", "Collected"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
+                        Box(modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            LtrText(Format.percent(rate), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
                     }
                 }
             }
@@ -638,13 +671,12 @@ private fun CollectionFollowUpCard(
         onToggle = { open = !open },
         face = {
             if (data == null) {
-                if (loading) LoadingBox()
-                else if (failed) EmptyBox(tr("مقدرناش نحمّل البيانات دلوقتي.", "Couldn't load this right now."))
+                if (failed) Text(tr("مقدرناش نحمّل البيانات دلوقتي.", "Couldn't load this right now."), fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatBox(tr("عليهم تأخير", "Late"), (veryOld.size + late.size).toString(), Red, modifier = Modifier.weight(1f))
-                    StatBox(tr("غير مستحقة", "Not due"), notDue.size.toString(), Green, modifier = Modifier.weight(1f))
-                    StatBox(tr("كل المدينين", "All debtors"), list.size.toString(), Blue, modifier = Modifier.weight(1f))
+                    StatBox(tr("عليهم تأخير", "Late"), (veryOld.size + late.size).toString(), Red, modifier = Modifier.weight(1f), onBrown = true)
+                    StatBox(tr("غير مستحقة", "Not due"), notDue.size.toString(), Green, modifier = Modifier.weight(1f), onBrown = true)
+                    StatBox(tr("كل المدينين", "All debtors"), list.size.toString(), Blue, modifier = Modifier.weight(1f), onBrown = true)
                 }
             }
         }
@@ -961,27 +993,12 @@ private fun NoteEditor(note: InsightNote?, onSave: (String?, String, String?, (B
 // ---------------------------------------------------------------- sales
 /** Customers worth a visit: silent, late for their usual cycle, or down on last year — with what to offer. */
 @Composable
-fun SalesOpportunitiesCard(repKey: String) {
+private fun SalesOpportunitiesCard(data: JSONObject?, loading: Boolean, failed: Boolean, onReload: () -> Unit) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
-    val api = LocalApiClient.current ?: return
     var open by rememberSaveable { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var data by remember { mutableStateOf<JSONObject?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var openId by remember { mutableStateOf<Int?>(null) }
-    var reloadTick by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(repKey, reloadTick) {
-        loading = true
-        failed = false
-        when (val res = api.fetchInsight("sales", repKey)) {
-            is ApiResult.Success -> data = res.data
-            is ApiResult.Error -> failed = true
-        }
-        loading = false
-    }
 
     val json = data
     SectionCard(
@@ -996,13 +1013,12 @@ fun SalesOpportunitiesCard(repKey: String) {
                     val all = json.optInt("customers")
                     val active = json.optInt("regulars")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatBox(tr("كل العملاء", "All customers"), all.toString(), c.foreground, modifier = Modifier.weight(1f))
-                        StatBox(tr("نشطين", "Active"), active.toString(), Green, modifier = Modifier.weight(1f))
-                        StatBox(tr("غير نشطين", "Inactive"), (all - active).coerceAtLeast(0).toString(), Red, modifier = Modifier.weight(1f))
+                        StatBox(tr("كل العملاء", "All customers"), all.toString(), c.foreground, modifier = Modifier.weight(1f), onBrown = true)
+                        StatBox(tr("نشطين", "Active"), active.toString(), Green, modifier = Modifier.weight(1f), onBrown = true)
+                        StatBox(tr("غير نشطين", "Inactive"), (all - active).coerceAtLeast(0).toString(), Red, modifier = Modifier.weight(1f), onBrown = true)
                     }
                 }
-                loading -> LoadingBox()
-                failed -> EmptyBox(tr("مقدرناش نحمّل البيانات دلوقتي. جرّب تاني بعد شوية.", "Couldn't load this right now. Try again in a moment."))
+                failed -> Text(tr("مقدرناش نحمّل البيانات دلوقتي. جرّب تاني بعد شوية.", "Couldn't load this right now. Try again in a moment."), fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
             }
         }
     ) {
@@ -1010,7 +1026,7 @@ fun SalesOpportunitiesCard(repKey: String) {
         val rows = remember(json) { parseSales(json) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("محتاجين زيارة: ${rows.size}", "Need a visit: ${rows.size}"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, modifier = Modifier.weight(1f))
-            IconButton(onClick = { reloadTick++ }, enabled = !loading) {
+            IconButton(onClick = onReload, enabled = !loading) {
                 Icon(Icons.Outlined.Refresh, contentDescription = tr("تحديث", "Refresh"), tint = c.mutedForeground)
             }
         }

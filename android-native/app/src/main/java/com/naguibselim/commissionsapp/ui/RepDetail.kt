@@ -124,7 +124,7 @@ fun RepDetailView(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (showTeamBackLink) {
+        if (showTeamBackLink && !LocalPageLoading.current.value) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -146,6 +146,13 @@ fun RepDetailView(
                     color = c.mutedForeground
                 )
             }
+        }
+
+        // Customers page and the sales month list are made of their own cards: no outer card around them.
+        if (section == SellerSection.COLLECTIONS || (section == SellerSection.SALES && !salesMonthOpen)) {
+            if (section == SellerSection.COLLECTIONS) CollectionsSection(detail = detail)
+            else SalesMonthsList(repKey = detail.rep.key, currentMonth = clock.month, onOpen = onOpenSalesMonth)
+            return
         }
 
         // Single outer rounded-3xl white card wrapping the header (on Summary) and the active tab body
@@ -170,7 +177,7 @@ fun RepDetailView(
                 ) {
                     when (section) {
                         SellerSection.SUMMARY -> SummarySection(detail = detail, settings = settings, clock = clock)
-                        SellerSection.SALES -> SalesSection(detail = detail, clock = clock, salesResetTick = salesResetTick, monthOpen = salesMonthOpen, onOpenMonth = onOpenSalesMonth, onBackToMonths = onBackToSalesMonths)
+                        SellerSection.SALES -> SalesSection(detail = detail, clock = clock, salesResetTick = salesResetTick, onBackToMonths = onBackToSalesMonths)
                         SellerSection.COLLECTIONS -> CollectionsSection(detail = detail)
                         SellerSection.STATEMENT -> StatementSection(detail = detail, settings = settings)
                     }
@@ -1004,8 +1011,6 @@ private fun SalesSection(
     detail: RepDetailModel,
     clock: MonthClock,
     salesResetTick: Int,
-    monthOpen: Boolean,
-    onOpenMonth: (String) -> Unit,
     onBackToMonths: () -> Unit
 ) {
     val c = LocalNsColors.current
@@ -1023,10 +1028,6 @@ private fun SalesSection(
     }
 
     // First: one card per month. Then the chosen month: its figures and sales & commission by day / customer / invoice / product.
-    if (!monthOpen) {
-        SalesMonthsList(repKey = detail.rep.key, currentMonth = clock.month, onOpen = onOpenMonth)
-        return
-    }
     if (mobileView == null) {
         val r = detail.rep.result
         Column(
