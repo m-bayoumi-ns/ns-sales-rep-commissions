@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -294,7 +295,7 @@ private fun MainAuthenticatedShell(
                 NsAndroidBottomNav(
                     navDestination = state.navDestination,
                     sellerSection = state.sellerSection,
-                    onSelectAccount = { viewModel.navigateTo(MainNavDestination.ACCOUNT) },
+                    onSelectOdoo = { viewModel.navigateTo(MainNavDestination.ODOO) },
                     onSelectSellerSection = { viewModel.selectSellerSection(it) }
                 )
             }
@@ -350,7 +351,6 @@ private fun MainAuthenticatedShell(
                             onOpenAdminAccounts = {
                                 viewModel.navigateTo(MainNavDestination.ADMIN_ACCOUNTS)
                             },
-                            onOpenOdoo = { viewModel.navigateTo(MainNavDestination.ODOO) },
                             onSignOut = { viewModel.signOut() }
                         )
                     }
@@ -394,7 +394,10 @@ private fun MainAuthenticatedShell(
                     }
 
                     MainNavDestination.ODOO -> CompositionLocalProvider(LocalApiClient provides viewModel.api) {
-                        OdooScreen(onExit = { viewModel.navigateTo(MainNavDestination.COMMISSIONS) })
+                        OdooScreen(
+                            onExit = { viewModel.navigateTo(MainNavDestination.COMMISSIONS) },
+                            onOpenAccount = { viewModel.navigateTo(MainNavDestination.ACCOUNT) }
+                        )
                     }
 
                     MainNavDestination.ADMIN_ACCOUNTS -> {
@@ -418,18 +421,18 @@ private fun MainAuthenticatedShell(
 /**
  * Matches `components/layout/android-bottom-nav.tsx` and Screenshots 1, 2, 3, 4:
  * Fixed `dir="rtl"` 5-column bottom bar:
- * [الحساب (Right)] [المبيعات] [Floating NS Circle: الرئيسية (Center)] [التحصيل] [الكشف (Left)]
+ * [أودو (Right)] [المبيعات] [Floating NS Circle: الرئيسية (Center)] [التحصيل] [الكشف (Left)]
  */
 @Composable
 private fun NsAndroidBottomNav(
     navDestination: MainNavDestination,
     sellerSection: SellerSection,
-    onSelectAccount: () -> Unit,
+    onSelectOdoo: () -> Unit,
     onSelectSellerSection: (SellerSection) -> Unit
 ) {
     val c = LocalNsColors.current
     val isCommissions = navDestination == MainNavDestination.COMMISSIONS
-    val isAccount = navDestination == MainNavDestination.ACCOUNT
+    val isOdoo = navDestination == MainNavDestination.ODOO || navDestination == MainNavDestination.ACCOUNT
     val isSummary = isCommissions && sellerSection == SellerSection.SUMMARY
     val isSales = isCommissions && sellerSection == SellerSection.SALES
     val isCollections = isCommissions && sellerSection == SellerSection.COLLECTIONS
@@ -458,7 +461,7 @@ private fun NsAndroidBottomNav(
         end = Offset(160f + shift * 80f, 160f)
     )
 
-    val accountLabel = tr("الحساب", "Account")
+    val odooLabel = tr("أودو", "Odoo")
     val salesLabel = tr("المبيعات", "Sales")
     val homeLabel = tr("الرئيسية", "Home")
     val collectionsLabel = tr("التحصيل", "Collections")
@@ -501,12 +504,12 @@ private fun NsAndroidBottomNav(
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 1. Account (Rightmost in RTL)
+                        // 1. Odoo (Rightmost in RTL) — the seller's Odoo pages, with Account as its last item
                         BottomNavSideItem(
-                            label = accountLabel,
-                            icon = LucideIcons.UserCog,
-                            selected = isAccount,
-                            onClick = onSelectAccount,
+                            label = odooLabel,
+                            icon = Icons.Outlined.Apps,
+                            selected = isOdoo,
+                            onClick = onSelectOdoo,
                             modifier = Modifier.weight(1f)
                         )
 

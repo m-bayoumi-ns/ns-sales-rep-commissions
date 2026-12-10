@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Person
@@ -110,7 +109,6 @@ fun CommissionsScreen(
     onToggleTheme: () -> Unit = {},
     onOpenAdminSettings: () -> Unit,
     onOpenAdminAccounts: () -> Unit = {},
-    onOpenOdoo: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val c = LocalNsColors.current
@@ -186,8 +184,7 @@ fun CommissionsScreen(
                         onOpenNotifications = { onOpenNotifications(true) },
                         onToggleTheme = onToggleTheme,
                         onOpenAdminSettings = onOpenAdminSettings,
-                        onOpenAdminAccounts = onOpenAdminAccounts,
-                        onOpenOdoo = onOpenOdoo
+                        onOpenAdminAccounts = onOpenAdminAccounts
                     )
 
                     // Offline cache banner if showing cached copy
@@ -336,7 +333,6 @@ private fun FilterActionRow(
     onToggleTheme: () -> Unit,
     onOpenAdminSettings: () -> Unit,
     onOpenAdminAccounts: () -> Unit,
-    onOpenOdoo: () -> Unit
 ) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
@@ -396,24 +392,6 @@ private fun FilterActionRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Circular Light Bulb Day/Night Mode Switcher with modern animated transition
-                    // Odoo section: the seller's own Odoo portal in our design (tickets, leads, stock…)
-                    Surface(
-                        shape = CircleShape,
-                        color = c.card,
-                        border = BorderStroke(1.dp, c.border),
-                        shadowElevation = 0.5.dp,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        IconButton(onClick = onOpenOdoo) {
-                            Icon(
-                                imageVector = Icons.Outlined.Apps,
-                                contentDescription = tr("أودو", "Odoo"),
-                                tint = c.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
                     LightbulbThemeToggle(onToggleTheme = onToggleTheme)
 
                     // Circular Notification Bell on the left (in RTL), matching Screenshot 2

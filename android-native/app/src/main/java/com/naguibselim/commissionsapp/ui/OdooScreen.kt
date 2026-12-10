@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +39,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Assignment
@@ -97,6 +98,9 @@ private data class OdooTile(val path: String, val icon: ImageVector, val color: 
 
 private const val ANNOUNCEMENTS = "/my/announcements"
 
+/** Last item: the seller's account in our app (password, language, theme, sign-out) — not an Odoo page. */
+private val ACCOUNT_TILE = OdooTile("account", LucideIcons.UserCog, Color(0xFF744C27), "الحساب", "Account", "كلمة السر واللغة والمظهر والخروج", "Password, language, theme and sign-out")
+
 private val TILES = listOf(
     OdooTile("/my/tickets/new", Icons.Outlined.AddCircleOutline, Color(0xFF2563EB), "تذكرة جديدة", "New ticket", "اطلب أو اسأل أي قسم", "Ask or request from any team"),
     OdooTile("/my/tickets", Icons.Outlined.ConfirmationNumber, Color(0xFF7C3AED), "تذاكري", "My tickets", "تابع تذاكرك وردودها", "Follow your tickets and replies"),
@@ -109,7 +113,7 @@ private val TILES = listOf(
 )
 
 @Composable
-fun OdooScreen(onExit: () -> Unit) {
+fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val api = LocalApiClient.current
@@ -186,14 +190,10 @@ fun OdooScreen(onExit: () -> Unit) {
             failed -> Text(tr("مقدرناش نوصل لأودو دلوقتي. جرّب تاني بعد شوية.", "Couldn't reach Odoo right now. Try again in a moment."), fontSize = 13.sp, color = c.mutedForeground)
             base == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.primary)
             else -> {
-                TILES.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { item ->
-                            OdooTileCard(item, isAr, if (item.path == ANNOUNCEMENTS) unread else 0, Modifier.weight(1f)) { openTile = item.path }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
+                TILES.forEach { item ->
+                    OdooTileCard(item, isAr, if (item.path == ANNOUNCEMENTS) unread else 0) { openTile = item.path }
                 }
+                OdooTileCard(ACCOUNT_TILE, isAr, 0, onClick = onOpenAccount)
                 Text(
                     tr(
                         "أول مرة هيطلب منك يوزر وباسورد أودو (زي اللي بتدخل بيه على البوابة). بعد كده هيفضل فاكرك.",
@@ -207,33 +207,38 @@ fun OdooScreen(onExit: () -> Unit) {
 }
 
 @Composable
-private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, onClick: () -> Unit) {
     val c = LocalNsColors.current
     Surface(
-        modifier = modifier.aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.border)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tile.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                    Icon(tile.icon, contentDescription = null, tint = tile.color, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                if (badge > 0) {
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFDC2626)).padding(horizontal = 8.dp, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(if (badge > 99) "99+" else badge.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tile.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(tile.icon, contentDescription = null, tint = tile.color, modifier = Modifier.size(21.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(if (isAr) tile.ar else tile.en, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (isAr) tile.subAr else tile.subEn, fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (badge > 0) {
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFDC2626)).padding(horizontal = 9.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LtrText(if (badge > 99) "99+" else badge.toString(), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
-            Column {
-                Text(if (isAr) tile.ar else tile.en, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (isAr) tile.subAr else tile.subEn, fontSize = 11.sp, color = c.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            Icon(
+                if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

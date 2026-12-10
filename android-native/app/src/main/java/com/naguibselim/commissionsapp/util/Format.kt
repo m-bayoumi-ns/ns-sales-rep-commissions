@@ -40,20 +40,19 @@ object Format {
 
     fun compactCurrency(value: Double?, isAr: Boolean): String {
         if (value == null || value.isNaN() || value.isInfinite()) return "—"
+        if (abs(value) < 1_000.0) return currency(value, isAr)
+        return compact(value, isAr) + if (isAr) " ج.م" else " EGP"
+    }
+
+    /** 705.01 ألف / 2.42 مليون (705.01K / 2.42M) — no currency. */
+    fun compact(value: Double?, isAr: Boolean): String {
+        if (value == null || value.isNaN() || value.isInfinite()) return "—"
         val absVal = abs(value)
         val sign = if (value < 0) "-" else ""
-        return if (isAr) {
-            when {
-                absVal >= 1_000_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000_000.0)} مليون ج.م"
-                absVal >= 1_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000.0)} ألف ج.م"
-                else -> currency(value, true)
-            }
-        } else {
-            when {
-                absVal >= 1_000_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000_000.0)}M EGP"
-                absVal >= 1_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000.0)}K EGP"
-                else -> currency(value, false)
-            }
+        return when {
+            absVal >= 1_000_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000_000.0)}" + if (isAr) " مليون" else "M"
+            absVal >= 1_000.0 -> "$sign${twoDecimalsMax(absVal / 1_000.0)}" + if (isAr) " ألف" else "K"
+            else -> number(value)
         }
     }
 

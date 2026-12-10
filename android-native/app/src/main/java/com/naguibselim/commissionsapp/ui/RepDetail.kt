@@ -336,9 +336,10 @@ private fun BalanceHeaderCard(
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val totalAchievement = r.totalTarget?.takeIf { it > 0 }?.let { r.sales / it * 100 }
                 MiniHeaderStat(
                     label = tr("المبيعات", "Sales"),
-                    value = Format.compactCurrency(r.sales, isAr),
+                    value = Format.compact(r.sales, isAr),
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -349,7 +350,8 @@ private fun BalanceHeaderCard(
                 )
                 MiniHeaderStat(
                     label = if (clock.closed) tr("الهدف الإجمالي", "Total target") else tr("الهدف حتى اليوم", "Target to date"),
-                    value = if (r.totalTargetToDate != null) Format.compactCurrency(r.totalTargetToDate, isAr) else "—",
+                    value = Format.compact(r.totalTargetToDate, isAr),
+                    sub = if (clock.closed || r.totalTarget == null) null else tr("الإجمالي ${Format.compact(r.totalTarget, true)}", "Total ${Format.compact(r.totalTarget, false)}"),
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -361,6 +363,7 @@ private fun BalanceHeaderCard(
                 MiniHeaderStat(
                     label = tr("المحقق", "Achieved"),
                     value = Format.percent(r.achievement),
+                    sub = if (clock.closed || totalAchievement == null) null else tr("من الإجمالي ${Format.percent(totalAchievement)}", "Of total ${Format.percent(totalAchievement)}"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -369,7 +372,7 @@ private fun BalanceHeaderCard(
 }
 
 @Composable
-private fun MiniHeaderStat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun MiniHeaderStat(label: String, value: String, modifier: Modifier = Modifier, sub: String? = null) {
     Column(
         modifier = modifier.padding(horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -390,6 +393,17 @@ private fun MiniHeaderStat(label: String, value: String, modifier: Modifier = Mo
             textAlign = TextAlign.Center,
             maxLines = 2
         )
+        if (sub != null) {
+            Text(
+                text = sub,
+                color = Color(0xFFFDE68A),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
