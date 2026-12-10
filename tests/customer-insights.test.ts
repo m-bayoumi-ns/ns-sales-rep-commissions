@@ -51,7 +51,7 @@ describe("sales opportunities", () => {
       return { partnerId, partnerName: name, date: date.toISOString().slice(0, 10), amount };
     });
 
-  it("flags an active customer who went silent, with what to offer", () => {
+  it("flags a frequent buyer who went silent (no longer active), with what to offer", () => {
     // Bought every month from Dec 2024 to Aug 2026, then nothing.
     const invoices = [...monthly(1, "Regular", "2024-12-10", 21, 50_000), ...monthly(2, "Steady", "2024-12-15", 24, 20_000)];
     const products24 = [
@@ -62,7 +62,7 @@ describe("sales opportunities", () => {
     const result = salesOpportunities(invoices, products24, products12, [], new Set(), today);
     expect(result.customers).toBe(2);
     const silent = result.opportunities.find((row) => row.partnerId === 1)!;
-    expect(silent.regular).toBe(true);
+    expect(silent.regular).toBe(false); // last purchase over 90 days ago
     expect(silent.signals).toContain("silent");
     expect(silent.signals).toContain("lateForCycle");
     expect(silent.cycleDays).toBeGreaterThan(28);
@@ -78,6 +78,13 @@ describe("sales opportunities", () => {
     expect(gone.activeMonths12).toBe(0);
     expect(gone.regular).toBe(false);
     expect(gone.signals).toContain("silent");
+  });
+
+  it("doesn't call a customer active after 90 days without a purchase, however often they bought before", () => {
+    const invoices = ["2026-08-01", "2026-08-15", "2026-09-09"].map((date) => ({ partnerId: 7, partnerName: "Quiet", date, amount: 20_000 }));
+    const row = salesOpportunities(invoices, [], [], [], new Set(), "2026-12-10").opportunities[0];
+    expect(row.daysSince).toBe(92);
+    expect(row.regular).toBe(false);
   });
 
   it("compares this year with the same months last year, with monthly averages", () => {

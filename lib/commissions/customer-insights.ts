@@ -14,7 +14,7 @@
  *   - From 24 months of the seller's invoices: sales in the last 12 months vs the 12 before, the months
  *     with purchases, the last purchase date and the buying cycle (average days between purchases).
  *   - "Active" customer (judged on the last 12 months only): bought in 4+ of those months, or 3+ times in them
- *     every ≤ 90 days on average. Someone who bought often long ago but not in the last year is not active.
+ *     every ≤ 90 days on average — and bought within the last 90 days. No purchase for over 90 days = not active.
  *   - Signals: no purchase for over 60 days; late for their own cycle (1.5× their usual gap); yearly drop
  *     (last 12 months at least 20 % below the 12 before).
  *   - Opportunity value = the bigger of the yearly drop (EGP) and the purchases missed since their last
@@ -276,7 +276,8 @@ export function salesOpportunities(
     const days12 = days.filter((day) => day > oneYearAgo);
     const gaps12 = days12.slice(1).map((day, index) => daysBetween(days12[index], day));
     const cycle12 = gaps12.length ? gaps12.reduce((sum, gap) => sum + gap, 0) / gaps12.length : null;
-    const regular = activeMonths12 >= 4 || (days12.length >= 3 && cycle12 != null && cycle12 <= 90);
+    // Active = buys often in the last 12 months AND has bought in the last 90 days.
+    const regular = daysSince <= 90 && (activeMonths12 >= 4 || (days12.length >= 3 && cycle12 != null && cycle12 <= 90));
     const signals: SalesSignal[] = [];
     if (daysSince > 60) signals.push("silent");
     if (cycleDays != null && daysSince > cycleDays * 1.5 && daysSince > 30) signals.push("lateForCycle");

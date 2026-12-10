@@ -1244,7 +1244,7 @@
     "noTopProducts": "No purchases in the last 12 months.",
     "noStopped": "Still buying all their usual products.",
     "howSales1": "From Odoo, your posted invoices and credit notes of the last 24 months (net of tax), customer by customer.",
-    "howSales2": "Active customer = in the last 12 months: bought in 4 or more months, or 3+ times every 90 days or less on average. Someone who bought often long ago but not this year isn't active. Their usual cycle = the average days between their purchase dates.",
+    "howSales2": "Active customer = bought in the last 90 days, and in the last 12 months bought in 4 or more months, or 3+ times every 90 days or less on average. Over 90 days without a purchase = not active. Their usual cycle = the average days between their purchase dates.",
     "howSales3": "A customer shows here if: no purchase for over 60 days, late for their cycle (over 1.5× their usual gap), or this year so far is 20% or more below the same months last year.",
     "howSales4": "\"To win back\" = the larger of: the drop on the same months last year (EGP), or their monthly average (of both years) × the months they're late after their cycle (up to 6).",
     "howSales5": "Order = that amount, ×1.5 for an active customer. Customers with debt late over 60 days drop down (×0.3) and get \"Collect before selling on credit\" — collect first, then sell.",
