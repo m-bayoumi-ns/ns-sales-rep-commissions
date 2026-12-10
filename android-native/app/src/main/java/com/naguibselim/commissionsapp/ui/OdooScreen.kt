@@ -44,8 +44,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddCircleOutline
@@ -201,13 +199,19 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
                 val locked = signedIn != true
                 if (locked) OdooSignedOutBanner(onLogin = { loginOpen = true })
                 TILES.forEach { item ->
-                    OdooTileCard(item, isAr, if (item.path == OdooSession.ANNOUNCEMENTS) unread else 0, locked = locked) {
+                    NsTileRow(
+                        icon = item.icon, color = item.color, title = if (isAr) item.ar else item.en, subtitle = if (isAr) item.subAr else item.subEn,
+                        badge = if (item.path == OdooSession.ANNOUNCEMENTS) unread else 0, locked = locked
+                    ) {
                         if (locked) askLogin = true else openTile = item.path
                     }
                 }
             }
         }
-        OdooTileCard(ACCOUNT_TILE, isAr, 0, onClick = onOpenAccount)
+        NsTileRow(
+            icon = ACCOUNT_TILE.icon, color = ACCOUNT_TILE.color, title = if (isAr) ACCOUNT_TILE.ar else ACCOUNT_TILE.en,
+            subtitle = if (isAr) ACCOUNT_TILE.subAr else ACCOUNT_TILE.subEn, onClick = onOpenAccount
+        )
     }
 }
 
@@ -498,43 +502,6 @@ private fun AnnouncementsScreen(base: String, marks: AnnouncementMarks, onClose:
 
 private fun Modifier.chipBorder(c: NsColors, on: Boolean): Modifier =
     if (on) this else this.then(Modifier.border(1.dp, c.border, CircleShape))
-
-@Composable
-private fun OdooTileCard(tile: OdooTile, isAr: Boolean, badge: Int, locked: Boolean = false, onClick: () -> Unit) {
-    val c = LocalNsColors.current
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = c.card,
-        border = BorderStroke(1.dp, c.border)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tile.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(tile.icon, contentDescription = null, tint = tile.color, modifier = Modifier.size(21.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(if (isAr) tile.ar else tile.en, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (isAr) tile.subAr else tile.subEn, fontSize = 11.5.sp, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (badge > 0) {
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFDC2626)).padding(horizontal = 9.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LtrText(if (badge > 99) "99+" else badge.toString(), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            }
-            Icon(
-                if (locked) Icons.Outlined.Lock else if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(if (locked) 18.dp else 20.dp)
-            )
-        }
-    }
-}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

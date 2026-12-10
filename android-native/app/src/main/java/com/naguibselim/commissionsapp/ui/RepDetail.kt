@@ -86,6 +86,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -985,6 +986,8 @@ private fun buildEarnMoreTips(
 // ============================================================================
 // TAB 2: SALES (Matches Screenshot 4 — 4 large chooser cards first, then list)
 // ============================================================================
+private data class SalesView(val key: String, val label: String, val sub: String, val icon: ImageVector, val color: Color)
+
 private data class DayAggRow(
     val day: String,
     val invoices: Int,
@@ -1042,19 +1045,28 @@ private fun SalesSection(
                 Text(tr("كل الشهور", "All months"), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.mutedForeground)
             }
             Text(Format.monthLabel(clock.month, isAr), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.foreground)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MonthKpi(tr("المبيعات", "Sales"), Format.number(Math.round(r.sales).toDouble()), Color(0xFF2563EB), Modifier.weight(1f))
-                MonthKpi(
-                    if (clock.closed) tr("الترجت", "Target") else tr("الترجت الإجمالي", "Total target"),
-                    r.totalTarget?.let { Format.number(Math.round(it).toDouble()) } ?: "—",
-                    Color(0xFF7C3AED), Modifier.weight(1f),
-                    sub = if (clock.closed || r.totalTargetToDate == null) null else tr("حتى اليوم ${Format.number(Math.round(r.totalTargetToDate).toDouble())}", "To date ${Format.number(Math.round(r.totalTargetToDate).toDouble())}")
+            val totalAch = r.totalTarget?.takeIf { it > 0 }?.let { r.sales / it * 100 }
+            NsGroupCard {
+                NsListRow(icon = LucideIcons.ChartNoAxesCombined, label = tr("المبيعات", "Sales"), value = Format.number(Math.round(r.sales).toDouble()))
+                NsDivider()
+                NsListRow(
+                    icon = LucideIcons.Target,
+                    label = tr("الترجت", "Target"),
+                    sub = if (clock.closed || r.totalTargetToDate == null) null else tr("حتى اليوم ${Format.number(Math.round(r.totalTargetToDate).toDouble())}", "To date ${Format.number(Math.round(r.totalTargetToDate).toDouble())}"),
+                    value = r.totalTarget?.let { Format.number(Math.round(it).toDouble()) } ?: "—"
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val ach = r.achievement
-                MonthKpi(tr("نسبة التحقيق", "Achievement"), Format.percent(ach), if ((ach ?: 0.0) >= 100) Color(0xFF16A34A) else if ((ach ?: 0.0) >= 70) Color(0xFFD97706) else Color(0xFFDC2626), Modifier.weight(1f))
-                MonthKpi(tr("العمولة", "Commission"), Format.number(Math.round(r.total).toDouble()), Color(0xFF0D9488), Modifier.weight(1f))
+                NsDivider()
+                NsListRow(
+                    icon = Icons.AutoMirrored.Outlined.TrendingUp,
+                    label = tr("نسبة التحقيق", "Achievement"),
+                    value = Format.percent(totalAch ?: r.achievement),
+                    tone = if ((totalAch ?: r.achievement ?: 0.0) >= 100) "good" else null,
+                    progress = (totalAch ?: r.achievement)?.let { it / 100 },
+                    sub = if (clock.closed || r.achievement == null) null else tr("حتى اليوم ${Format.percent(r.achievement)}", "To date ${Format.percent(r.achievement)}"),
+                    valueSub = tr("من الترجت الإجمالي", "of the total target")
+                )
+                NsDivider()
+                NsListRow(icon = LucideIcons.Coins, label = tr("العمولة", "Commission"), value = Format.number(Math.round(r.total).toDouble()), tone = "good")
             }
             Text(
                 text = tr("المبيعات والعمولة حسب", "Sales & commission by"),
@@ -1066,65 +1078,17 @@ private fun SalesSection(
                 color = c.foreground
             )
 
-            val views = listOf(
-                Triple("days", tr("حسب اليوم", "By day"), LucideIcons.CalendarDays),
-                Triple("customers", tr("حسب العميل", "By customer"), LucideIcons.Users),
-                Triple("invoices", tr("حسب الفاتورة", "By invoice"), LucideIcons.ReceiptText),
-                Triple("products", tr("حسب المنتج", "By product"), LucideIcons.Package)
-            )
-
-            views.forEach { (key, label, icon) ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 80.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            mobileView = key
-                            showAll = false
-                            query = ""
-                            searchExpanded = false
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = c.card,
-                    border = BorderStroke(1.dp, c.border),
-                    shadowElevation = 1.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(c.accent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = c.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Text(
-                            text = label,
-                            modifier = Modifier.weight(1f),
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.foreground
-                        )
-                        Icon(
-                            imageVector = if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = c.mutedForeground,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+            listOf(
+                SalesView("days", tr("حسب اليوم", "By day"), tr("مبيعات وعمولة كل يوم في الشهر", "Each day's sales and commission"), LucideIcons.CalendarDays, Color(0xFF2563EB)),
+                SalesView("customers", tr("حسب العميل", "By customer"), tr("كل عميل: فواتيره ومبيعاته وعمولته", "Each customer's invoices, sales and commission"), LucideIcons.Users, Color(0xFF0D9488)),
+                SalesView("invoices", tr("حسب الفاتورة", "By invoice"), tr("كل فاتورة ومرتجع بعمولته", "Every invoice and return with its commission"), LucideIcons.ReceiptText, Color(0xFF7C3AED)),
+                SalesView("products", tr("حسب المنتج", "By product"), tr("الأصناف اللي بعتها وعمولتها", "The products you sold and their commission"), LucideIcons.Package, Color(0xFFEA580C))
+            ).forEach { view ->
+                NsTileRow(icon = view.icon, color = view.color, title = view.label, subtitle = view.sub) {
+                    mobileView = view.key
+                    showAll = false
+                    query = ""
+                    searchExpanded = false
                 }
             }
         }
@@ -1711,17 +1675,6 @@ private fun SalesSection(
         color = c.mutedForeground,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
-}
-
-@Composable
-private fun MonthKpi(label: String, value: String, accent: Color, modifier: Modifier = Modifier, sub: String? = null) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = accent.copy(alpha = 0.08f), border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LtrText(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = accent)
-            if (sub != null) Text(sub, fontSize = 10.5.sp, color = accent.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 @Composable
