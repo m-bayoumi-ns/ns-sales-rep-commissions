@@ -1016,7 +1016,6 @@ private data class DayAggRow(
     val commission: Double
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 /** One month of the Sales page, loaded on its own: choosing it doesn't change the month of the rest of the app. */
 @Composable
 private fun SalesMonthPage(repKey: String, month: String, salesResetTick: Int, onBackToMonths: () -> Unit) {
@@ -1057,6 +1056,7 @@ private fun SalesMonthPage(repKey: String, month: String, salesResetTick: Int, o
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SalesSection(
     detail: RepDetailModel,
