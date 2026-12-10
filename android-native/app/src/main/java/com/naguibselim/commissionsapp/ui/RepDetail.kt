@@ -86,6 +86,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.naguibselim.commissionsapp.data.CommissionsViewPayload
+import com.naguibselim.commissionsapp.data.ApiResult
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
@@ -110,7 +118,7 @@ fun RepDetailView(
     clock: MonthClock,
     section: SellerSection,
     salesResetTick: Int = 0,
-    salesMonthOpen: Boolean = false,
+    salesMonth: String? = null,
     onOpenSalesMonth: (String) -> Unit = {},
     onBackToSalesMonths: () -> Unit = {},
     onSelectSection: (SellerSection) -> Unit,
@@ -149,9 +157,12 @@ fun RepDetailView(
         }
 
         // Customers page and the sales month list are made of their own cards: no outer card around them.
-        if (section == SellerSection.COLLECTIONS || (section == SellerSection.SALES && !salesMonthOpen)) {
-            if (section == SellerSection.COLLECTIONS) CollectionsSection(detail = detail)
-            else SalesMonthsList(repKey = detail.rep.key, currentMonth = clock.month, onOpen = onOpenSalesMonth)
+        if (section == SellerSection.COLLECTIONS || section == SellerSection.SALES) {
+            when {
+                section == SellerSection.COLLECTIONS -> CollectionsSection(detail = detail)
+                salesMonth == null -> SalesMonthsList(repKey = detail.rep.key, currentMonth = clock.month, onOpen = onOpenSalesMonth)
+                else -> SalesMonthPage(repKey = detail.rep.key, month = salesMonth, salesResetTick = salesResetTick, onBackToMonths = onBackToSalesMonths)
+            }
             return
         }
 
@@ -177,7 +188,7 @@ fun RepDetailView(
                 ) {
                     when (section) {
                         SellerSection.SUMMARY -> SummarySection(detail = detail, settings = settings, clock = clock)
-                        SellerSection.SALES -> SalesSection(detail = detail, clock = clock, salesResetTick = salesResetTick, onBackToMonths = onBackToSalesMonths)
+                        SellerSection.SALES -> Unit
                         SellerSection.COLLECTIONS -> CollectionsSection(detail = detail)
                         SellerSection.STATEMENT -> StatementSection(detail = detail, settings = settings)
                     }
@@ -1006,6 +1017,46 @@ private data class DayAggRow(
 )
 
 @OptIn(ExperimentalLayoutApi::class)
+/** One month of the Sales page, loaded on its own: choosing it doesn't change the month of the rest of the app. */
+@Composable
+private fun SalesMonthPage(repKey: String, month: String, salesResetTick: Int, onBackToMonths: () -> Unit) {
+    val c = LocalNsColors.current
+    val api = LocalApiClient.current ?: return
+    var loaded by remember(month, repKey) { mutableStateOf<CommissionsViewPayload?>(null) }
+    var failed by remember(month, repKey) { mutableStateOf(false) }
+    LaunchedEffect(month, repKey) {
+        when (val res = api.fetchCommissions(month, repKey)) {
+            is ApiResult.Success -> loaded = res.data
+            is ApiResult.Error -> failed = true
+        }
+    }
+    val payload = loaded
+    val detail = payload?.detail
+    ReportPageLoading(payload == null && !failed)
+    when {
+        payload == null && !failed -> PageLoader()
+        detail == null -> NsStateCard(
+            title = tr("تعذر تحميل الشهر", "Couldn't load the month"),
+            body = tr("جرّب تاني بعد شوية.", "Try again in a moment."),
+            icon = Icons.Outlined.ErrorOutline,
+            isError = true,
+            retryLabel = tr("رجوع للشهور", "Back to months"),
+            onRetry = onBackToMonths
+        )
+        else -> Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = c.card,
+            border = BorderStroke(1.dp, c.border),
+            shadowElevation = 1.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp)) {
+                SalesSection(detail = detail, clock = payload.clock, salesResetTick = salesResetTick, onBackToMonths = onBackToMonths)
+            }
+        }
+    }
+}
+
 @Composable
 private fun SalesSection(
     detail: RepDetailModel,
@@ -1027,8 +1078,8 @@ private fun SalesSection(
         }
     }
 
-    // First: one card per month. Then the chosen month: its figures and sales & commission by day / customer / invoice / product.
-    if (mobileView == null) {
+    // The month's figures, then sales & commission by day / customer / invoice / product (each opens as a pop-up).
+    run {
         val r = detail.rep.result
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1093,8 +1144,16 @@ private fun SalesSection(
                 }
             }
         }
-        return
     }
+    if (mobileView == null) return
+    val closeView = {
+        mobileView = null
+        query = ""
+        searchExpanded = false
+    }
+    Dialog(onDismissRequest = closeView, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Surface(modifier = Modifier.fillMaxSize(), color = c.background) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
 
     val currentView = mobileView ?: "days"
     val q = query.trim().lowercase()
@@ -1194,29 +1253,16 @@ private fun SalesSection(
                 color = c.accent.copy(alpha = 0.7f),
                 border = BorderStroke(1.dp, c.border),
                 modifier = Modifier
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .clickable {
-                        mobileView = null
-                        query = ""
-                        searchExpanded = false
-                    }
+                    .clickable(onClick = closeView)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowRight else Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        contentDescription = null,
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = tr("إغلاق", "Close"),
                         tint = c.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = tr("طرق العرض", "All views"),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.primary
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1676,6 +1722,9 @@ private fun SalesSection(
         color = c.mutedForeground,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
+    }
+    }
+    }
 }
 
 @Composable
@@ -1834,32 +1883,34 @@ private fun StatementSection(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header row
+            // Header: brown gradient band
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(c.collectionsStart, c.collectionsMid, c.collectionsEnd)))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AutoAwesome,
                         contentDescription = null,
-                        tint = c.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = tr("كشف العمولة", "Commission statement"),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.foreground
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
+                Text(
+                    text = tr("كشف العمولة", "Commission statement"),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
             }
-
-            DashedHorizontalLine(color = c.border)
 
             // Buckets list
             Column(

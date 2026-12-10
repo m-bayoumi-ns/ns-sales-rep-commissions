@@ -72,11 +72,11 @@ export async function salesInsightFor(user: AppUser | null, repKey: string): Pro
 export type MonthSummary = { month: string; closed: boolean; sales: number; target: number | null; targetToDate: number | null; achievement: number | null; commission: number };
 export type MonthsInsight = { ok: true; months: MonthSummary[] } | { ok: false };
 
-/** The seller's sales, target, achievement and commission for each visible month (newest first, up to 12). */
+/** The seller's sales, target, achievement and commission for the last two months (newest first). */
 export async function monthsSummaryFor(user: AppUser | null, repKey: string): Promise<MonthsInsight> {
   if (!user || user.mustChangePassword) return { ok: false };
   try {
-    const months = (await availableMonths()).slice(0, 12);
+    const months = (await availableMonths()).slice(0, 2);
     const out: MonthSummary[] = [];
     for (let index = 0; index < months.length; index += 4) {
       const batch = await Promise.all(

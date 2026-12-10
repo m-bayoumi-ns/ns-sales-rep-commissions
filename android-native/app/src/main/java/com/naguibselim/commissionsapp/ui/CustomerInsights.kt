@@ -350,14 +350,6 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 // ---------------------------------------------------------------- sales: one card per month
 private data class MonthFigures(val month: String, val closed: Boolean, val sales: Double, val target: Double?, val achievement: Double?, val commission: Double)
 
-@Composable
-private fun achievementColor(pct: Double?): Color = when {
-    pct == null -> Blue
-    pct >= 100 -> Green
-    pct >= 70 -> Amber
-    else -> Red
-}
-
 /** The Sales page's first view: each month's sales on its card; tapping a month opens its details. */
 @Composable
 fun SalesMonthsList(repKey: String, currentMonth: String, onOpen: (String) -> Unit) {
@@ -399,9 +391,9 @@ fun SalesMonthsList(repKey: String, currentMonth: String, onOpen: (String) -> Un
         when {
             list == null || list.isEmpty() -> {
                 EmptyBox(tr("مقدرناش نحمّل الشهور دلوقتي.", "Couldn't load the months right now."))
-                MonthCard(MonthFigures(currentMonth, false, 0.0, null, null, 0.0), isAr, hideFigures = true) { onOpen(currentMonth) }
+                MonthCard(MonthFigures(currentMonth, false, 0.0, null, null, 0.0), isAr, current = true, hideFigures = true) { onOpen(currentMonth) }
             }
-            else -> list.forEach { m -> MonthCard(m, isAr, current = m.month == currentMonth) { onOpen(m.month) } }
+            else -> list.forEach { m -> MonthCard(m, isAr, current = !m.closed) { onOpen(m.month) } }
         }
     }
 }
@@ -411,35 +403,44 @@ private fun MonthCard(m: MonthFigures, isAr: Boolean, current: Boolean = false, 
     val c = LocalNsColors.current
     // The open month is judged on its whole target (not the target to date).
     val pct = if (!m.closed && m.target != null && m.target > 0) m.sales / m.target * 100 else m.achievement
-    val accent = achievementColor(pct)
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = c.card,
-        border = BorderStroke(if (current) 1.5.dp else 1.dp, if (current) c.primary.copy(alpha = 0.6f) else c.border),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+        shape = RoundedCornerShape(20.dp),
+        color = c.collectionsMid,
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick)
     ) {
-        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                Icon(LucideIcons.CalendarDays, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+        Row(
+            modifier = Modifier
+                .background(Brush.linearGradient(listOf(c.collectionsStart, c.collectionsMid, c.collectionsEnd)))
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(LucideIcons.CalendarDays, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(Format.monthLabel(m.month, isAr), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.foreground)
-                    if (!m.closed) Chip(tr("الشهر الحالي", "This month"), c.primary, c.accent)
+                    Text(Format.monthLabel(m.month, isAr), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    if (current) {
+                        Box(modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text(tr("الشهر الحالي", "This month"), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        }
+                    }
                 }
                 if (!hideFigures) {
-                    LtrText(whole(m.sales), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = c.foreground)
-                    Text(tr("عمولة ${whole(m.commission)}", "Commission ${whole(m.commission)}"), fontSize = 11.5.sp, color = c.mutedForeground)
+                    LtrText(whole(m.sales), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text(tr("عمولة ${whole(m.commission)}", "Commission ${whole(m.commission)}"), fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.78f))
                 }
             }
             if (!hideFigures && pct != null) {
-                Box(modifier = Modifier.clip(CircleShape).background(accent.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    LtrText(Format.percent(pct), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = accent)
+                Box(modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    LtrText(Format.percent(pct), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = if ((pct) >= 100) Color(0xFFBBF7D0) else Color.White)
                 }
             }
             Icon(
                 if (isAr) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null, tint = c.mutedForeground, modifier = Modifier.size(18.dp)
+                contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp)
             )
         }
     }
