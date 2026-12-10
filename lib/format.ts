@@ -48,6 +48,19 @@ export function formatCompactCurrency(value: number | null | undefined, locale: 
   return `${compactEn.format(value).replace("-", "−")} EGP`;
 }
 
+/** 705.01 ألف / 2.42 مليون (705.01K / 2.42M) — no currency. */
+export function formatCompactNumber(value: number | null | undefined, locale: Locale): string {
+  if (value == null || !Number.isFinite(value)) return EMPTY;
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "−" : "";
+  if (locale === "ar") {
+    if (abs >= 1e6) return `\u2067${sign}${oneDecimalOrTwo(abs / 1e6)} مليون\u2069`;
+    if (abs >= 1e3) return `\u2067${sign}${oneDecimalOrTwo(abs / 1e3)} ألف\u2069`;
+    return formatNumber(value);
+  }
+  return compactEn.format(value).replace("-", "−");
+}
+
 function oneDecimalOrTwo(value: number) {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
 }

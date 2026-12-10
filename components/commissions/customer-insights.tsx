@@ -1,12 +1,14 @@
 "use client";
 
-import { AlertTriangleIcon, CalendarClockIcon, ChevronDownIcon, InfoIcon, Loader2Icon, PackageIcon, RefreshCwIcon, SaveIcon, SearchIcon, TrendingDownIcon, UsersIcon } from "lucide-react";
+import { AlertTriangleIcon, CalendarClockIcon, ChevronDownIcon, InfoIcon, Loader2Icon, PackageIcon, RefreshCwIcon, SaveIcon, SearchIcon, TargetIcon, UsersIcon, WalletIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { Locale } from "@/i18n/routing";
 import { type CollectionsInsight, loadCollectionsInsight, loadSalesInsight, type SalesInsight, saveCustomerNote } from "@/lib/commissions/customer-actions";
-import { type CollectionCustomer, type CustomerNote, NOTE_REASONS, type ProductPick, type SalesCustomer } from "@/lib/commissions/customer-insights";
+import { type CollectionCustomer, type CustomerNote, type InstalmentCustomer, NOTE_REASONS, type ProductPick, type SalesCustomer } from "@/lib/commissions/customer-insights";
+import { PageLoader, usePageLoading } from "@/components/common/page-loader";
+import { formatPercent } from "@/lib/format";
 import { formatCurrency, formatDay, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -30,15 +32,6 @@ function HowItWorks({ points }: { points: string[] }) {
   );
 }
 
-function Loading({ label }: { label: string }) {
-  return (
-    <p className="flex items-center justify-center gap-2 rounded-2xl border border-dashed py-8 text-sm text-muted-foreground">
-      <Loader2Icon aria-hidden className="size-4 animate-spin" />
-      {label}
-    </p>
-  );
-}
-
 // ---------------------------------------------------------------- collections
 const LEVEL_TONE: Record<CollectionCustomer["level"], string> = {
   urgent: "bg-destructive/10 text-destructive",
@@ -46,131 +39,362 @@ const LEVEL_TONE: Record<CollectionCustomer["level"], string> = {
   notDue: "bg-success-soft text-success",
 };
 
-/** "They owe today", customer by customer: what each owes, how late, the order to collect in, and the seller's notes. */
-export function CollectionCustomers({ repKey, debtToday }: { repKey: string; debtToday: React.ReactNode }) {
-  const t = useTranslations("insights");
-  const locale = useLocale() as Locale;
-  const [open, setOpen] = useState(false);
-  const [data, setData] = useState<CollectionsInsight | null>(null);
-  const [loading, startLoading] = useTransition();
-  const [filter, setFilter] = useState<"overdue" | "urgent" | "all">("overdue");
-  const [query, setQuery] = useState("");
-  const [openId, setOpenId] = useState<number | null>(null);
+const BROWN = "bg-gradient-to-br from-[#805a34] via-[#704a2a] to-[#54381f]";
 
-  const load = () => startLoading(async () => setData(await loadCollectionsInsight(repKey)));
-  useEffect(() => {
-    if (open && data == null) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const customers = useMemo(() => (data?.ok ? data.customers : []), [data]);
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return customers.filter((row) => (filter === "all" ? true : filter === "urgent" ? row.level === "urgent" : row.overdue > 0) && (!q || row.name.toLowerCase().includes(q)));
-  }, [customers, filter, query]);
-  const totals = useMemo(
-    () => ({
-      owed: customers.reduce((sum, row) => sum + row.owed, 0),
-      overdue: customers.reduce((sum, row) => sum + row.overdue, 0),
-      urgent: customers.filter((row) => row.level === "urgent").length,
-      late: customers.filter((row) => row.overdue > 0).length,
-    }),
-    [customers],
-  );
-  const updateNote = (partnerId: number, note: CustomerNote | null) =>
-    setData((current) => (current?.ok ? { ...current, customers: current.customers.map((row) => (row.partnerId === partnerId ? { ...row, note } : row)) } : current));
-
+/** A card of the Customers page: brown gradient face (white text, key figures); tap for the details below it. */
+function BrownCard({
+  icon,
+  title,
+  subtitle,
+  open,
+  onToggle,
+  face,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  open: boolean;
+  onToggle: () => void;
+  face: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t("customersOwe")}</h3>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-3 rounded-2xl border bg-card px-4 py-3.5 text-start transition-colors hover:bg-accent/40"
-      >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
-          <UsersIcon aria-hidden className="size-4" />
+    <section className="overflow-hidden rounded-3xl border bg-card shadow-sm">
+      <button type="button" aria-expanded={open} onClick={onToggle} className={cn("relative isolate flex w-full flex-col gap-3 p-4 text-start text-white sm:p-5", BROWN)}>
+        <span aria-hidden className="pointer-events-none absolute -end-16 -top-20 -z-10 size-52 rounded-full bg-amber-300/15 blur-3xl" />
+        <span className="flex items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-white">{icon}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-base font-bold">{title}</span>
+            <span className="truncate text-xs text-white/75">{subtitle}</span>
+          </span>
+          <ChevronDownIcon aria-hidden className={cn("size-5 shrink-0 text-white transition-transform", open && "rotate-180")} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-medium">{t("debtToday")}</span>
-          <span className="text-xs text-muted-foreground">{open ? t("hideList") : t("openList")}</span>
-        </span>
-        <span className="text-sm font-semibold tabular-nums">{debtToday}</span>
-        <ChevronDownIcon aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        {face}
       </button>
-
-      {open ? (
-        <div className="flex flex-col gap-3">
-          {loading && !data ? <Loading label={t("loadingDebts")} /> : null}
-          {data && !data.ok ? <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("failed")}</p> : null}
-          {data?.ok ? (
-            <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <Stat label={t("owedTotal")} value={formatNumber(Math.round(totals.owed))} />
-                <Stat label={t("overdueTotal")} value={formatNumber(Math.round(totals.overdue))} tone="bad" />
-                <Stat label={t("lateCustomers")} value={formatNumber(totals.late)} />
-                <Stat label={t("urgentCustomers")} value={formatNumber(totals.urgent)} tone="bad" />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div role="tablist" className="flex gap-1 rounded-xl bg-muted p-1">
-                  {(["overdue", "urgent", "all"] as const).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={filter === key}
-                      onClick={() => setFilter(key)}
-                      className={cn("rounded-lg px-3 py-1.5 text-xs font-semibold", filter === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-                    >
-                      {t(`filter.${key}`)}
-                    </button>
-                  ))}
-                </div>
-                <label className="relative min-w-40 flex-1">
-                  <span className="sr-only">{t("searchCustomer")}</span>
-                  <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchCustomer")} className="h-9 w-full rounded-full border border-input bg-card ps-9 pe-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30" />
-                </label>
-                <button type="button" onClick={load} disabled={loading} title={t("refresh")} className="flex size-9 items-center justify-center rounded-full border text-muted-foreground hover:text-foreground disabled:opacity-50">
-                  <RefreshCwIcon aria-hidden className={cn("size-4", loading && "animate-spin")} />
-                </button>
-              </div>
-              {shown.length === 0 ? (
-                <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("noneHere")}</p>
-              ) : (
-                <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
-                  {shown.map((row, index) => (
-                    <CollectionRow
-                      key={row.partnerId}
-                      row={row}
-                      rank={index + 1}
-                      locale={locale}
-                      open={openId === row.partnerId}
-                      onToggle={() => setOpenId((current) => (current === row.partnerId ? null : row.partnerId))}
-                      repKey={repKey}
-                      onNote={(note) => updateNote(row.partnerId, note)}
-                    />
-                  ))}
-                </ol>
-              )}
-              <HowItWorks points={[t("howCollect1"), t("howCollect2"), t("howCollect3"), t("howCollect4"), t("howCollect5")]} />
-            </>
-          ) : null}
-        </div>
-      ) : null}
+      {open ? <div className="flex flex-col gap-3 border-t p-4">{children}</div> : null}
     </section>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" }) {
+function BrownStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-2xl border bg-card px-3 py-2.5">
+    <span className="flex flex-col gap-0.5 rounded-2xl border border-white/20 bg-white/10 px-3 py-2">
+      <span className="truncate text-[11px] text-white/75">{label}</span>
+      <span dir="ltr" className="text-start text-base font-bold tabular-nums rtl:text-end">
+        {value}
+      </span>
+    </span>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "good" }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-2xl border bg-accent/50 px-3 py-2.5">
       <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span dir="ltr" className={cn("text-start text-base font-bold tabular-nums rtl:text-end", tone === "bad" && "text-destructive")}>
+      <span dir="ltr" className={cn("text-start text-base font-bold tabular-nums rtl:text-end", tone === "bad" && "text-destructive", tone === "good" && "text-success")}>
         {value}
       </span>
     </div>
+  );
+}
+
+function SearchBox({ value, onChange, onRefresh, refreshing }: { value: string; onChange: (value: string) => void; onRefresh: () => void; refreshing: boolean }) {
+  const t = useTranslations("insights");
+  return (
+    <div className="flex items-center gap-2">
+      <label className="relative min-w-40 flex-1">
+        <span className="sr-only">{t("searchCustomer")}</span>
+        <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={t("searchCustomer")} className="h-9 w-full rounded-full border border-input bg-card ps-9 pe-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30" />
+      </label>
+      <button type="button" onClick={onRefresh} disabled={refreshing} title={t("refresh")} className="flex size-9 items-center justify-center rounded-full border text-muted-foreground hover:text-foreground disabled:opacity-50">
+        <RefreshCwIcon aria-hidden className={cn("size-4", refreshing && "animate-spin")} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The Customers page ("العملاء"): customers you can sell to, customer debts (opening → added → collected), and the
+ * follow-up of what they owe (over a year late, late, not due, instalments). Shows the app's loader until both load.
+ */
+export function CustomersPage({ repKey, debtToday, collected, sources }: { repKey: string; debtToday: number | null; collected: number; sources: { label: string; amount: number }[] }) {
+  const [collections, setCollections] = useState<CollectionsInsight | null>(null);
+  const [sales, setSales] = useState<SalesInsight | null>(null);
+  const [collectionsLoading, startCollections] = useTransition();
+  const [salesLoading, startSales] = useTransition();
+  const loadCollections = () => startCollections(async () => setCollections(await loadCollectionsInsight(repKey)));
+  const loadSales = () => startSales(async () => setSales(await loadSalesInsight(repKey)));
+  useEffect(() => {
+    loadCollections();
+    loadSales();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repKey]);
+  const pending = collections == null || sales == null;
+  usePageLoading(pending);
+  if (pending) return <PageLoader />;
+  return (
+    <div className="flex flex-col gap-4">
+      <SalesOpportunitiesCard data={sales} loading={salesLoading} onReload={loadSales} />
+      <DebtsCard data={collections} debtToday={debtToday} collected={collected} sources={sources} />
+      <FollowUpCard data={collections} loading={collectionsLoading} onReload={loadCollections} repKey={repKey} onData={setCollections} />
+    </div>
+  );
+}
+
+function DebtsCard({ data, debtToday, collected, sources }: { data: CollectionsInsight; debtToday: number | null; collected: number; sources: { label: string; amount: number }[] }) {
+  const t = useTranslations("insights");
+  const [open, setOpen] = useState(false);
+  const debt = data.ok ? data.debt : null;
+  const total = debt ? debt.opening + debt.added : null;
+  const rate = total && total > 0 ? (collected / total) * 100 : null;
+  const line = (label: string, value: number | null, tone: string, sub?: string, bold?: boolean) => (
+    <li className="flex items-center gap-3 py-2">
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", tone)} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn("text-sm", bold ? "font-bold" : "font-medium")}>{label}</span>
+        {sub ? <span className="text-[11px] text-muted-foreground">{sub}</span> : null}
+      </span>
+      <span dir="ltr" className={cn("tabular-nums", bold ? "text-base font-bold" : "text-sm font-semibold")}>
+        {value == null ? "—" : formatNumber(Math.round(value))}
+      </span>
+    </li>
+  );
+  return (
+    <BrownCard
+      icon={<WalletIcon aria-hidden className="size-5" />}
+      title={t("debtsTitle")}
+      subtitle={t("debtsSub")}
+      open={open}
+      onToggle={() => setOpen((value) => !value)}
+      face={
+        <span className="flex items-end justify-between gap-3">
+          <span className="flex flex-col">
+            <span className="text-[11px] text-white/75">{t("owedNow")}</span>
+            <span dir="ltr" className="text-start text-3xl font-extrabold tabular-nums rtl:text-end">
+              {debtToday == null ? "—" : formatNumber(Math.round(debtToday))}
+            </span>
+            <span className="text-[11px] text-white/75">{t("leftAfterCollections")}</span>
+          </span>
+          {rate != null ? (
+            <span className="flex flex-col items-end gap-1">
+              <span className="text-[11px] text-white/75">{t("collectedShort")}</span>
+              <span dir="ltr" className="rounded-full bg-white/15 px-3 py-1 text-sm font-bold tabular-nums">
+                {formatPercent(rate)}
+              </span>
+            </span>
+          ) : null}
+        </span>
+      }
+    >
+      <ul className="flex flex-col divide-y">
+        {line(t("openingDebt"), debt?.opening ?? null, "bg-primary", t("openingDebtSub"))}
+        {line(t("addedDebt"), debt?.added ?? null, "bg-primary/60", t("addedDebtSub"))}
+        {line(t("totalDebt"), total, "bg-warning", undefined, true)}
+        {line(t("collected"), collected, "bg-success", undefined, true)}
+      </ul>
+      {sources.filter((source) => source.amount !== 0).length ? (
+        <ul className="flex flex-col gap-1 ps-5 text-xs text-muted-foreground">
+          {sources
+            .filter((source) => source.amount !== 0)
+            .map((source) => (
+              <li key={source.label} className="flex justify-between gap-2">
+                <span>• {source.label}</span>
+                <span dir="ltr" className="tabular-nums">{formatNumber(Math.round(source.amount))}</span>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+      {rate != null ? (
+        <div className="flex flex-col gap-2 rounded-2xl bg-success-soft px-4 py-3">
+          <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+            {t("rateOfTotal")}
+            <span dir="ltr" className="text-success tabular-nums">{formatPercent(rate)}</span>
+          </span>
+          <span className="h-2 overflow-hidden rounded-full bg-warning/20" dir="ltr">
+            <span className="block h-full rounded-full bg-success" style={{ width: `${Math.min(100, Math.max(0, rate))}%` }} />
+          </span>
+        </div>
+      ) : null}
+      <ul className="flex flex-col divide-y">{line(t("owedNowLong"), debtToday, "bg-destructive", undefined, true)}</ul>
+      {!data.ok || !debt ? <p className="text-center text-xs text-muted-foreground">{t("debtMovementFailed")}</p> : null}
+    </BrownCard>
+  );
+}
+
+type FollowGroup = "veryOld" | "late" | "notDue" | "instalments";
+
+function FollowUpCard({ data, loading, onReload, repKey, onData }: { data: CollectionsInsight; loading: boolean; onReload: () => void; repKey: string; onData: (data: CollectionsInsight) => void }) {
+  const t = useTranslations("insights");
+  const locale = useLocale() as Locale;
+  const [open, setOpen] = useState(false);
+  const [group, setGroup] = useState<FollowGroup>("veryOld");
+  const [query, setQuery] = useState("");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const customers = useMemo(() => (data.ok ? data.customers : []), [data]);
+  const instalments = data.ok ? data.instalments : [];
+  const groups = useMemo(
+    () => ({
+      veryOld: customers.filter((row) => row.overdue > 0 && row.oldestOverdueDays > 365),
+      late: customers.filter((row) => row.overdue > 0 && row.oldestOverdueDays <= 365),
+      notDue: customers.filter((row) => row.overdue <= 0),
+    }),
+    [customers],
+  );
+  const q = query.trim().toLowerCase();
+  const match = (name: string) => !q || name.toLowerCase().includes(q);
+  const updateNote = (partnerId: number, note: CustomerNote | null) => {
+    if (data.ok) onData({ ...data, customers: data.customers.map((row) => (row.partnerId === partnerId ? { ...row, note } : row)) });
+  };
+  const tone: Record<FollowGroup, string> = { veryOld: "bg-destructive text-white", late: "bg-warning text-white", notDue: "bg-success text-white", instalments: "bg-primary text-primary-foreground" };
+  const counts: Record<FollowGroup, number> = { veryOld: groups.veryOld.length, late: groups.late.length, notDue: groups.notDue.length, instalments: instalments.length };
+  const rows = group === "instalments" ? [] : groups[group].filter((row) => match(row.name));
+  const instalmentRows = instalments.filter((row) => match(row.name));
+
+  return (
+    <BrownCard
+      icon={<UsersIcon aria-hidden className="size-5" />}
+      title={t("followTitle")}
+      subtitle={t("followSub")}
+      open={open}
+      onToggle={() => setOpen((value) => !value)}
+      face={
+        data.ok ? (
+          <span className="grid grid-cols-3 gap-2">
+            <BrownStat label={t("lateCustomers")} value={formatNumber(groups.veryOld.length + groups.late.length)} />
+            <BrownStat label={t("notDueCustomers")} value={formatNumber(groups.notDue.length)} />
+            <BrownStat label={t("allDebtors")} value={formatNumber(customers.length)} />
+          </span>
+        ) : (
+          <span className="text-xs text-white/80">{t("failed")}</span>
+        )
+      }
+    >
+      {data.ok ? (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {(["veryOld", "late", "notDue", "instalments"] as FollowGroup[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setGroup(key);
+                  setOpenId(null);
+                }}
+                className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold", group === key ? tone[key] : "bg-muted text-muted-foreground hover:text-foreground")}
+              >
+                {t(`group.${key}`)}
+                <span dir="ltr" className="tabular-nums">{counts[key]}</span>
+              </button>
+            ))}
+          </div>
+          <SearchBox value={query} onChange={setQuery} onRefresh={onReload} refreshing={loading} />
+          {group === "instalments" ? (
+            instalmentRows.length === 0 ? (
+              <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("noInstalments")}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <Stat label={t("owedTotal")} value={formatNumber(Math.round(instalmentRows.reduce((sum, row) => sum + row.owed, 0)))} />
+                  <Stat label={t("lateInstalments")} value={formatNumber(Math.round(instalmentRows.reduce((sum, row) => sum + row.lateAmount, 0)))} tone="bad" />
+                </div>
+                <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
+                  {instalmentRows.map((row) => (
+                    <InstalmentRow key={row.partnerId} row={row} locale={locale} open={openId === row.partnerId} onToggle={() => setOpenId((current) => (current === row.partnerId ? null : row.partnerId))} />
+                  ))}
+                </ol>
+              </>
+            )
+          ) : rows.length === 0 ? (
+            <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("noneHere")}</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <Stat label={t("owedTotal")} value={formatNumber(Math.round(rows.reduce((sum, row) => sum + row.owed, 0)))} />
+                {group !== "notDue" ? <Stat label={t("overdueTotal")} value={formatNumber(Math.round(rows.reduce((sum, row) => sum + row.overdue, 0)))} tone="bad" /> : null}
+              </div>
+              <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
+                {rows.map((row, index) => (
+                  <CollectionRow
+                    key={row.partnerId}
+                    row={row}
+                    rank={index + 1}
+                    locale={locale}
+                    open={openId === row.partnerId}
+                    onToggle={() => setOpenId((current) => (current === row.partnerId ? null : row.partnerId))}
+                    repKey={repKey}
+                    onNote={(note) => updateNote(row.partnerId, note)}
+                  />
+                ))}
+              </ol>
+            </>
+          )}
+          <HowItWorks points={[t("howCollect1"), t("howFollow2"), t("howCollect3"), t("howFollow4"), t("howCollect5")]} />
+        </>
+      ) : (
+        <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("failed")}</p>
+      )}
+    </BrownCard>
+  );
+}
+
+function InstalmentRow({ row, locale, open, onToggle }: { row: InstalmentCustomer; locale: Locale; open: boolean; onToggle: () => void }) {
+  const t = useTranslations("insights");
+  const used = row.limitUsedPct ?? 0;
+  return (
+    <li>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full flex-col gap-1.5 px-4 py-3 text-start hover:bg-accent/30">
+        <span className="flex items-start gap-3">
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <bdi className="truncate text-sm font-semibold">{row.name}</bdi>
+            <span className="flex flex-wrap gap-1.5">
+              {row.paymentTerm ? <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-primary">{row.paymentTerm}</span> : null}
+              {row.lateInstalments > 0 ? (
+                <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive">{t("lateInstalmentsN", { count: row.lateInstalments })}</span>
+              ) : (
+                <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-bold text-success">{t("onSchedule")}</span>
+              )}
+            </span>
+          </span>
+          <span className="flex shrink-0 flex-col items-end">
+            <span className="text-[10px] text-muted-foreground">{t("owes")}</span>
+            <span dir="ltr" className="text-sm font-bold text-primary tabular-nums">{formatNumber(Math.round(row.owed))}</span>
+          </span>
+        </span>
+        {row.next ? <span className="text-[11px] text-muted-foreground">{t("nextInstalment", { date: formatDay(row.next.due, locale), amount: formatNumber(Math.round(row.next.amount)) })}</span> : null}
+        {row.creditLimit != null ? (
+          <span className="flex items-center gap-2">
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" dir="ltr">
+              <span className={cn("block h-full rounded-full", used > 100 ? "bg-destructive" : used > 80 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.min(100, Math.max(0, used))}%` }} />
+            </span>
+            <span className="text-[11px] text-muted-foreground">{t("limitUse", { limit: formatNumber(Math.round(row.creditLimit)), pct: formatPercent(used) })}</span>
+          </span>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">{t("noLimit")}</span>
+        )}
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-2 border-t bg-muted/30 px-4 py-3">
+          {row.plans.map((plan) => (
+            <div key={`${plan.ref}-${plan.date}`} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
+              <span className="text-xs font-semibold">
+                {plan.ref} · {formatDay(plan.date, locale)}
+              </span>
+              {plan.instalments.map((line) => (
+                <span key={line.due} className="flex items-center gap-2 text-xs">
+                  <span aria-hidden className={cn("size-1.5 rounded-full", line.lateDays > 0 ? "bg-destructive" : "bg-primary")} />
+                  <span className="flex-1">{formatDay(line.due, locale)}</span>
+                  {line.lateDays > 0 ? <span className="text-destructive">{t("daysLate", { days: line.lateDays })}</span> : null}
+                  <span dir="ltr" className="font-semibold tabular-nums">{formatNumber(Math.round(line.amount))}</span>
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </li>
   );
 }
 
@@ -328,74 +552,52 @@ function NoteEditor({ repKey, partnerId, note, onSaved }: { repKey: string; part
 
 // ---------------------------------------------------------------- sales
 /** Customers worth a visit: silent, late for their usual cycle, or down on last year — with what to offer. */
-export function SalesOpportunities({ repKey }: { repKey: string }) {
+function SalesOpportunitiesCard({ data, loading, onReload }: { data: SalesInsight; loading: boolean; onReload: () => void }) {
   const t = useTranslations("insights");
   const locale = useLocale() as Locale;
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<SalesInsight | null>(null);
-  const [loading, startLoading] = useTransition();
   const [openId, setOpenId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
-  const load = () => startLoading(async () => setData(await loadSalesInsight(repKey)));
-  useEffect(() => {
-    if (open && data == null) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-  const rows = data?.ok ? data.opportunities.filter((row) => !query.trim() || row.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
+  const rows = data.ok ? data.opportunities.filter((row) => !query.trim() || row.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
 
   return (
-    <section className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3.5 text-start transition-colors hover:bg-primary/10"
-      >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <TrendingDownIcon aria-hidden className="size-4" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold">{t("salesTitle")}</span>
-          <span className="text-xs text-muted-foreground">{t("salesSub")}</span>
-        </span>
-        <ChevronDownIcon aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open ? (
-        <div className="flex flex-col gap-3">
-          {loading && !data ? <Loading label={t("loadingSales")} /> : null}
-          {data && !data.ok ? <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("failed")}</p> : null}
-          {data?.ok ? (
-            <>
-              <div className="grid grid-cols-3 gap-2">
-                <Stat label={t("customers24")} value={formatNumber(data.customers)} />
-                <Stat label={t("regulars")} value={formatNumber(data.regulars)} />
-                <Stat label={t("opportunities")} value={formatNumber(data.opportunities.length)} />
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="relative flex-1">
-                  <span className="sr-only">{t("searchCustomer")}</span>
-                  <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchCustomer")} className="h-9 w-full rounded-full border border-input bg-card ps-9 pe-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30" />
-                </label>
-                <button type="button" onClick={load} disabled={loading} title={t("refresh")} className="flex size-9 items-center justify-center rounded-full border text-muted-foreground hover:text-foreground disabled:opacity-50">
-                  <RefreshCwIcon aria-hidden className={cn("size-4", loading && "animate-spin")} />
-                </button>
-              </div>
-              {rows.length === 0 ? (
-                <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("noOpportunities")}</p>
-              ) : (
-                <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
-                  {rows.map((row, index) => (
-                    <SalesRow key={row.partnerId} row={row} rank={index + 1} locale={locale} open={openId === row.partnerId} onToggle={() => setOpenId((current) => (current === row.partnerId ? null : row.partnerId))} />
-                  ))}
-                </ol>
-              )}
-              <HowItWorks points={[t("howSales1"), t("howSales2"), t("howSales3"), t("howSales4"), t("howSales5"), t("howSales6")]} />
-            </>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
+    <BrownCard
+      icon={<TargetIcon aria-hidden className="size-5" />}
+      title={t("salesTitle")}
+      subtitle={t("salesSub")}
+      open={open}
+      onToggle={() => setOpen((value) => !value)}
+      face={
+        data.ok ? (
+          <span className="grid grid-cols-3 gap-2">
+            <BrownStat label={t("allCustomers")} value={formatNumber(data.customers)} />
+            <BrownStat label={t("regulars")} value={formatNumber(data.regulars)} />
+            <BrownStat label={t("inactive")} value={formatNumber(Math.max(0, data.customers - data.regulars))} />
+          </span>
+        ) : (
+          <span className="text-xs text-white/80">{t("failed")}</span>
+        )
+      }
+    >
+      {data.ok ? (
+        <>
+          <span className="text-sm font-semibold">{t("needVisit", { count: data.opportunities.length })}</span>
+          <SearchBox value={query} onChange={setQuery} onRefresh={onReload} refreshing={loading} />
+          {rows.length === 0 ? (
+            <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("noOpportunities")}</p>
+          ) : (
+            <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
+              {rows.map((row, index) => (
+                <SalesRow key={row.partnerId} row={row} rank={index + 1} locale={locale} open={openId === row.partnerId} onToggle={() => setOpenId((current) => (current === row.partnerId ? null : row.partnerId))} />
+              ))}
+            </ol>
+          )}
+          <HowItWorks points={[t("howSales1"), t("howSales2"), t("howSales3"), t("howSales4"), t("howSales5"), t("howSales6")]} />
+        </>
+      ) : (
+        <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("failed")}</p>
+      )}
+    </BrownCard>
   );
 }
 
@@ -408,7 +610,7 @@ function SalesRow({ row, rank, locale, open, onToggle }: { row: SalesCustomer; r
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-1.5">
             <bdi className="truncate text-sm font-semibold">{row.name}</bdi>
-            {row.regular ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">{t("regular")}</span> : null}
+            {row.regular ? <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-bold text-success">{t("regular")}</span> : null}
             {row.signals.map((signal) => (
               <span key={signal} className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-bold text-warning">
                 {signal === "yearlyDrop" ? t("signal.yearlyDrop", { pct: formatNumber(Math.abs(Math.round(row.change ?? 0))) }) : signal === "silent" ? t("signal.silent", { days: row.daysSince }) : t("signal.lateForCycle")}

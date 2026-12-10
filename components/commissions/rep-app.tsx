@@ -23,12 +23,11 @@ import {
   TrendingUpIcon,
   UserRoundIcon,
   UsersIcon,
-  WalletIcon,
   XIcon,
   ZapIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { Link } from "@/i18n/navigation";
 import { AndroidBottomNav, type AppSection } from "@/components/layout/android-bottom-nav";
 import { MonthBar } from "@/components/commissions/month-bar";
@@ -37,9 +36,11 @@ import type { Adjustment } from "@/lib/commissions/engine";
 import { isRoleKey, RoleBreakdown } from "./role-commission";
 import type { Category, CommissionSettings } from "@/lib/commissions/schema";
 import type { MonthClock, RepDetail } from "@/lib/commissions/view";
-import { formatCompactCurrency, formatCurrency, formatMonth, formatNumber, formatPercent, formatRate } from "@/lib/format";
+import { formatCompactCurrency, formatCompactNumber, formatCurrency, formatMonth, formatNumber, formatPercent, formatRate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CollectionCustomers, SalesOpportunities } from "./customer-insights";
+import { CustomersPage } from "./customer-insights";
+import { PageLoader, PageLoadingContext, usePageLoading } from "@/components/common/page-loader";
+import { loadMonthDetail, loadMonthsSummary, type MonthsInsight } from "@/lib/commissions/customer-actions";
 import { DailyChart } from "./daily-chart";
 
 type Tab = AppSection;
@@ -53,60 +54,36 @@ export function RepApp({ detail, settings, clock, months, teamLink, initialTab =
   const t = useTranslations("app2");
   const locale = useLocale() as Locale;
   const [tab, setTab] = useState<Tab>(initialTab);
+  // Sales page: the month list first, then one month (loaded on its own; the rest of the app keeps its month).
+  const [salesMonth, setSalesMonth] = useState<string | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
   const { rep } = detail;
   const r = rep.result;
+  const totalAchievement = r.totalTarget ? (r.sales / r.totalTarget) * 100 : null;
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    if (next === "sales") setSalesMonth(null);
+  };
 
   return (
+    <PageLoadingContext.Provider value={setPageLoading}>
     <div data-app-section={tab} className="rep-app mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <MonthBar months={months} month={clock.month} live={!clock.closed} keepRep={rep.key} showStatus={tab === "summary"} showAppNotifications />
-      </div>
-      {teamLink ? (
+      {/* The month is chosen on Home only. */}
+      {tab === "summary" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthBar months={months} month={clock.month} live={!clock.closed} keepRep={rep.key} showStatus showAppNotifications />
+        </div>
+      ) : null}
+      {teamLink && !pageLoading ? (
         <Link href={{ pathname: "/commissions", query: { month: clock.month, rep: "all" } }} className="inline-flex w-fit items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ChevronLeftIcon aria-hidden className="size-4 rtl:rotate-180" />
           {t("team")}
         </Link>
       ) : null}
 
-      <div className="overflow-hidden rounded-3xl border bg-card shadow-sm">
-        {/* Balance header */}
-        <header className="rep-balance-header relative overflow-hidden bg-gradient-to-br from-[#5a3a1d] via-[#4a2d16] to-[#2e1d0f] px-5 pt-5 pb-6 text-white sm:px-7">
-          <div aria-hidden className="pointer-events-none absolute -end-20 -top-24 size-72 rounded-full bg-amber-300/15 blur-3xl" />
-          <div className="relative flex items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white ring-2 ring-white/25">
-              <UserRoundIcon aria-hidden className="size-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-semibold">
-                <bdi>{rep.name}</bdi>
-              </p>
-              <p className="text-xs text-white/70">{formatMonth(clock.month, locale)} · {clock.closed ? t("closed") : t("day", { day: clock.elapsedDays, days: clock.monthDays })}</p>
-            </div>
-            <LevelChip regime={r.regime} />
-          </div>
-
-          <div className="relative mt-6 flex flex-col items-center text-center">
-            <span className="text-sm text-white/75">{t(clock.closed ? "earnedFinal" : "earnedNow")}</span>
-            <span dir="ltr" className="mt-1 text-5xl font-extrabold tracking-tight tabular-nums sm:text-6xl">
-              {formatNumber(r.total)}
-              <span className="ms-2 text-xl font-semibold text-white/70">{locale === "ar" ? "ج.م" : "EGP"}</span>
-            </span>
-            {r.regime !== "full" ? (
-              <span className="mt-2 text-xs text-white/70">{t(`level.${r.regime}`, { low: settings.rules.lowAchievementPct, old: settings.rules.oldSystemUntilPct, rate: settings.rules.lowRate })}</span>
-            ) : null}
-          </div>
-
-          <LevelRoad achievement={r.achievement} projected={clock.closed ? null : rep.projectedAchievement} low={settings.rules.lowAchievementPct} old={settings.rules.oldSystemUntilPct} />
-
-          <dl className="relative mt-5 grid grid-cols-3 divide-x divide-white/15 rounded-2xl bg-white/10 py-3 text-center rtl:divide-x-reverse">
-            <Mini label={t("sales")} value={formatCompactCurrency(r.sales, locale)} />
-            <Mini label={t(clock.closed ? "totalTarget" : "targetToDate")} value={r.totalTargetToDate ? formatCompactCurrency(r.totalTargetToDate, locale) : "—"} />
-            <Mini label={t("achieved")} value={formatPercent(r.achievement)} />
-          </dl>
-        </header>
-
-        {/* Tabs */}
-        <nav aria-label={t("tabs")} className="web-only sticky top-16 z-10 border-b bg-card/95 px-3 py-2 backdrop-blur sm:px-5">
+      {/* Tabs (browser) */}
+      {!pageLoading ? (
+        <nav aria-label={t("tabs")} className="web-only sticky top-16 z-10 rounded-2xl border bg-card/95 p-1 backdrop-blur">
           <div role="tablist" className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
             {(["summary", "sales", "collections", "statement"] as Tab[]).map((key) => (
               <button
@@ -114,7 +91,7 @@ export function RepApp({ detail, settings, clock, months, teamLink, initialTab =
                 type="button"
                 role="tab"
                 aria-selected={tab === key}
-                onClick={() => setTab(key)}
+                onClick={() => selectTab(key)}
                 className={cn(
                   "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
                   tab === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
@@ -125,17 +102,83 @@ export function RepApp({ detail, settings, clock, months, teamLink, initialTab =
             ))}
           </div>
         </nav>
+      ) : null}
 
-        <div className="flex flex-col gap-6 px-4 py-5 sm:px-6">
-          {tab === "summary" ? <Summary detail={detail} settings={settings} clock={clock} /> : null}
-          {tab === "sales" ? <Sales detail={detail} clock={clock} /> : null}
-          {tab === "collections" ? <Collections detail={detail} clock={clock} /> : null}
-          {tab === "statement" ? <Statement detail={detail} settings={settings} /> : null}
+      {tab === "collections" ? (
+        rep.odooUserId ? (
+          <CustomersPage
+            repKey={rep.key}
+            debtToday={rep.receivables}
+            collected={r.collections}
+            sources={[
+              { label: t("payments"), amount: detail.collections.payment },
+              { label: t("cheques"), amount: detail.collections.cheque },
+              { label: t("treasury"), amount: detail.collections.manual },
+              { label: t("refunds"), amount: detail.collections.refund },
+            ]}
+          />
+        ) : (
+          <p className="rounded-2xl border border-dashed py-8 text-center text-sm text-muted-foreground">{t("noOdooCustomers")}</p>
+        )
+      ) : tab === "sales" ? (
+        salesMonth == null ? <SalesMonths repKey={rep.key} onOpen={setSalesMonth} /> : <SalesMonth repKey={rep.key} month={salesMonth} onBack={() => setSalesMonth(null)} />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border bg-card shadow-sm">
+          {tab === "summary" ? (
+            <header className="rep-balance-header relative overflow-hidden bg-gradient-to-br from-[#5a3a1d] via-[#4a2d16] to-[#2e1d0f] px-5 pt-5 pb-6 text-white sm:px-7">
+              <div aria-hidden className="pointer-events-none absolute -end-20 -top-24 size-72 rounded-full bg-amber-300/15 blur-3xl" />
+              <div className="relative flex items-center gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white ring-2 ring-white/25">
+                  <UserRoundIcon aria-hidden className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-base font-semibold">
+                    <bdi>{rep.name}</bdi>
+                  </p>
+                  <p className="text-xs text-white/70">{formatMonth(clock.month, locale)} · {clock.closed ? t("closed") : t("day", { day: clock.elapsedDays, days: clock.monthDays })}</p>
+                </div>
+                <LevelChip regime={r.regime} />
+              </div>
+
+              <div className="relative mt-6 flex flex-col items-center text-center">
+                <span className="text-sm text-white/75">{t(clock.closed ? "earnedFinal" : "earnedNow")}</span>
+                <span dir="ltr" className="mt-1 text-5xl font-extrabold tracking-tight tabular-nums sm:text-6xl">
+                  {formatNumber(r.total)}
+                  <span className="ms-2 text-xl font-semibold text-white/70">{locale === "ar" ? "ج.م" : "EGP"}</span>
+                </span>
+                {r.regime !== "full" ? (
+                  <span className="mt-2 text-xs text-white/70">{t(`level.${r.regime}`, { low: settings.rules.lowAchievementPct, old: settings.rules.oldSystemUntilPct, rate: settings.rules.lowRate })}</span>
+                ) : null}
+              </div>
+
+              <LevelRoad achievement={r.achievement} projected={clock.closed ? null : rep.projectedAchievement} low={settings.rules.lowAchievementPct} old={settings.rules.oldSystemUntilPct} />
+
+              <dl className="relative mt-5 grid grid-cols-3 divide-x divide-white/15 rounded-2xl bg-white/10 py-3 text-center rtl:divide-x-reverse">
+                <Mini label={t("sales")} value={formatCompactNumber(r.sales, locale)} />
+                <Mini
+                  label={t(clock.closed ? "totalTarget" : "targetToDate")}
+                  value={formatCompactNumber(r.totalTargetToDate, locale)}
+                  sub={clock.closed || r.totalTarget == null ? undefined : t("totalSub", { value: formatCompactNumber(r.totalTarget, locale) })}
+                />
+                <Mini
+                  label={t("achieved")}
+                  value={formatPercent(r.achievement)}
+                  sub={clock.closed || totalAchievement == null ? undefined : t("ofTotalSub", { value: formatPercent(totalAchievement) })}
+                />
+              </dl>
+            </header>
+          ) : null}
+
+          <div className="flex flex-col gap-6 px-4 py-5 sm:px-6">
+            {tab === "summary" ? <Summary detail={detail} settings={settings} clock={clock} /> : null}
+            {tab === "statement" ? <Statement detail={detail} settings={settings} /> : null}
+          </div>
         </div>
-      </div>
-      <p className="rep-footer text-center text-xs text-muted-foreground">{t(clock.closed ? "footerClosed" : "footerLive")}</p>
-      <AndroidBottomNav active={tab} onSelect={setTab} month={clock.month} rep={rep.key} />
+      )}
+      {tab === "summary" ? <p className="rep-footer text-center text-xs text-muted-foreground">{t(clock.closed ? "footerClosed" : "footerLive")}</p> : null}
+      <AndroidBottomNav active={tab} onSelect={selectTab} month={clock.month} rep={rep.key} />
     </div>
+    </PageLoadingContext.Provider>
   );
 }
 
@@ -146,13 +189,14 @@ function LevelChip({ regime }: { regime: RepDetail["rep"]["result"]["regime"] })
   return <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold", tone)}>{t(regime)}</span>;
 }
 
-function Mini({ label, value }: { label: string; value: string }) {
+function Mini({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="flex flex-col gap-0.5 px-2">
       <dt className="text-[11px] text-white/65">{label}</dt>
       <dd dir="ltr" className="text-sm font-bold tabular-nums sm:text-base">
         {value}
       </dd>
+      {sub ? <dd className="truncate text-[10.5px] font-semibold text-amber-200">{sub}</dd> : null}
     </div>
   );
 }
@@ -509,15 +553,155 @@ function useTips(detail: RepDetail, settings: CommissionSettings): Tip[] {
 const SHOWN = 20;
 type SalesView = "products" | "invoices" | "customers" | "days";
 
-function Sales({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
+/** The Sales page's first view: the last two months, each on a brown card; tapping one opens it. */
+function SalesMonths({ repKey, onOpen }: { repKey: string; onOpen: (month: string) => void }) {
+  const t = useTranslations("app2");
+  const locale = useLocale() as Locale;
+  const [data, setData] = useState<MonthsInsight | null>(null);
+  const [, start] = useTransition();
+  useEffect(() => {
+    start(async () => setData(await loadMonthsSummary(repKey)));
+  }, [repKey]);
+  usePageLoading(data == null);
+  if (data == null) return <PageLoader />;
+  const months = data.ok ? data.months : [];
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="px-1">
+        <h2 className="text-lg font-bold">{t("monthsTitle")}</h2>
+        <p className="text-xs text-muted-foreground">{t("monthsSub")}</p>
+      </div>
+      {months.length === 0 ? <p className="rounded-2xl border border-dashed py-6 text-center text-sm text-muted-foreground">{t("monthsFailed")}</p> : null}
+      {months.map((m) => {
+        // The open month is judged on its whole target (not the target to date).
+        const pct = !m.closed && m.target ? (m.sales / m.target) * 100 : m.achievement;
+        return (
+          <button
+            key={m.month}
+            type="button"
+            onClick={() => onOpen(m.month)}
+            className="relative isolate flex items-center gap-3 overflow-hidden rounded-3xl bg-gradient-to-br from-[#805a34] via-[#704a2a] to-[#54381f] px-4 py-4 text-start text-white shadow-sm transition-transform active:scale-[0.99]"
+          >
+            <span aria-hidden className="pointer-events-none absolute -end-16 -top-20 -z-10 size-52 rounded-full bg-amber-300/15 blur-3xl" />
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+              <CalendarDaysIcon aria-hidden className="size-5" />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex items-center gap-2">
+                <span className="text-sm font-semibold">{formatMonth(m.month, locale)}</span>
+                {!m.closed ? <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">{t("thisMonth")}</span> : null}
+              </span>
+              <span dir="ltr" className="text-start text-2xl font-extrabold tabular-nums rtl:text-end">{formatNumber(Math.round(m.sales))}</span>
+              <span className="text-xs text-white/75">{t("commissionN", { amount: formatNumber(Math.round(m.commission)) })}</span>
+            </span>
+            {pct != null ? (
+              <span dir="ltr" className={cn("shrink-0 rounded-full bg-white/15 px-3 py-1 text-sm font-bold tabular-nums", pct >= 100 && "text-emerald-200")}>
+                {formatPercent(pct)}
+              </span>
+            ) : null}
+            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-white/80 rtl:rotate-180" />
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+/** One month of the Sales page: its figures, then sales & commission by day / customer / invoice / product (pop-ups). */
+function SalesMonth({ repKey, month, onBack }: { repKey: string; month: string; onBack: () => void }) {
   const t = useTranslations("app2");
   const tc = useTranslations("cm");
   const locale = useLocale() as Locale;
-  const [view, setView] = useState<SalesView>("days");
-  const [mobileView, setMobileView] = useState<SalesView | null>(null);
+  const [data, setData] = useState<Awaited<ReturnType<typeof loadMonthDetail>> | null>(null);
+  const [view, setView] = useState<SalesView | null>(null);
+  const [, start] = useTransition();
+  useEffect(() => {
+    start(async () => setData(await loadMonthDetail(month, repKey)));
+  }, [month, repKey]);
+  usePageLoading(data == null);
+  if (data == null) return <PageLoader />;
+  if (!data.ok) {
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed py-8 text-center text-sm text-muted-foreground">
+        {t("monthsFailed")}
+        <button type="button" onClick={onBack} className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground">
+          {t("allMonths")}
+        </button>
+      </div>
+    );
+  }
+  const { detail, clock } = data;
+  const r = detail.rep.result;
+  const totalAch = r.totalTarget ? (r.sales / r.totalTarget) * 100 : r.achievement;
+  const views: { key: SalesView; icon: React.ReactNode; tone: string }[] = [
+    { key: "days", icon: <CalendarDaysIcon aria-hidden className="size-5" />, tone: "bg-blue-500/12 text-blue-600 dark:text-blue-300" },
+    { key: "customers", icon: <UsersIcon aria-hidden className="size-5" />, tone: "bg-teal-500/12 text-teal-600 dark:text-teal-300" },
+    { key: "invoices", icon: <ReceiptTextIcon aria-hidden className="size-5" />, tone: "bg-violet-500/12 text-violet-600 dark:text-violet-300" },
+    { key: "products", icon: <PackageIcon aria-hidden className="size-5" />, tone: "bg-orange-500/12 text-orange-600 dark:text-orange-300" },
+  ];
+  return (
+    <div className="flex flex-col gap-4 rounded-3xl border bg-card p-4 shadow-sm sm:p-6">
+      <button type="button" onClick={onBack} className="inline-flex w-fit items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <ChevronLeftIcon aria-hidden className="size-4 rtl:rotate-180" />
+        {t("allMonths")}
+      </button>
+      <h2 className="text-lg font-bold">{formatMonth(month, locale)}</h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+        <Row icon={<TrendingUpIcon aria-hidden className="size-4" />} label={t("sales")} value={formatNumber(Math.round(r.sales))} />
+        <Row
+          icon={<TargetIcon aria-hidden className="size-4" />}
+          label={t("target")}
+          sub={clock.closed || r.totalTargetToDate == null ? undefined : t("toDateSub", { value: formatNumber(Math.round(r.totalTargetToDate)) })}
+          value={r.totalTarget == null ? "—" : formatNumber(Math.round(r.totalTarget))}
+        />
+        <Row
+          icon={<FlagIcon aria-hidden className="size-4" />}
+          label={t("achievement")}
+          value={formatPercent(totalAch)}
+          tone={(totalAch ?? 0) >= 100 ? "good" : undefined}
+          progress={totalAch}
+          sub={clock.closed ? undefined : t("toDateSub", { value: formatPercent(r.achievement) })}
+          valueSub={t("ofTotalTarget")}
+        />
+        <Row icon={<CoinsIcon aria-hidden className="size-4" />} label={t("commission")} value={formatNumber(Math.round(r.total))} tone="good" />
+      </ul>
+      <h3 className="pt-1 text-base font-bold">{t("salesBy")}</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {views.map((item) => (
+          <button key={item.key} type="button" onClick={() => setView(item.key)} className="flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-start shadow-xs transition-colors hover:bg-accent/40">
+            <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", item.tone)}>{item.icon}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-semibold">{t(`view.${item.key}`)}</span>
+              <span className="truncate text-xs text-muted-foreground">{t(`viewSub.${item.key}`)}</span>
+            </span>
+            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
+          </button>
+        ))}
+      </div>
+      <div className="web-only">
+        <DailyChart points={detail.daily} target={r.totalTarget} closedOrToday={clock.asOf} title={tc("chart.title")} caption={tc("chart.caption")} />
+      </div>
+      {view ? <SalesViewDialog detail={detail} view={view} onClose={() => setView(null)} /> : null}
+    </div>
+  );
+}
+
+/** Sales & commission by day / customer / invoice / product, as a full-screen pop-up with X. */
+function SalesViewDialog({ detail, view, onClose }: { detail: RepDetail; view: SalesView; onClose: () => void }) {
+  const t = useTranslations("app2");
+  const locale = useLocale() as Locale;
   const [query, setQuery] = useState("");
-  const [searchExpanded, setSearchExpanded] = useState(false);
   const [all, setAll] = useState(false);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
   const text = query.trim().toLowerCase();
   const match = (value: string) => !text || value.toLowerCase().includes(text);
   const products = useMemo(() => detail.products.filter((row) => match(`${row.productName} ${row.code ?? ""} ${row.color ?? ""} ${row.invoices.join(" ")}`)), [detail.products, text]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -539,7 +723,7 @@ function Sales({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
     }
     return [...map.values()].sort((a, b) => b.day.localeCompare(a.day));
   }, [detail.invoiceRows, text]); // eslint-disable-line react-hooks/exhaustive-deps
-  const currentView = mobileView ?? view;
+  const currentView = view;
   const count = { products: products.length, invoices: invoices.length, customers: customers.length, days: days.length }[currentView];
   const bucketLabel = (bucket: string) => (bucket === "slow" || bucket === "digital" ? t(`cat.${bucket}`) : bucket === "none" ? t("noRange") : t("range", { key: bucket }));
   const cut = <T,>(list: T[]) => (all ? list : list.slice(0, SHOWN));
@@ -548,143 +732,27 @@ function Sales({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
   const weekdayLabel = (day: string) =>
     new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
+
   return (
-    <>
-      <div className="web-only">
-        <DailyChart points={detail.daily} target={detail.rep.result.totalTarget} closedOrToday={clock.asOf} title={tc("chart.title")} caption={tc("chart.caption")} />
-      </div>
-      {mobileView == null && detail.rep.odooUserId ? <SalesOpportunities repKey={detail.rep.key} /> : null}
-      {mobileView == null ? (
-        <section className="app-only flex flex-col gap-3">
-          <h2 className="text-center text-lg font-bold">{t("chooseSalesView")}</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {(["days", "customers", "invoices", "products"] as SalesView[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setMobileView(key);
-                  setAll(false);
-                  setQuery("");
-                  setSearchExpanded(false);
-                }}
-                className="flex min-h-20 items-center gap-3 rounded-2xl border bg-card px-4 py-4 text-start shadow-sm transition-colors hover:bg-accent"
-              >
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
-                  {key === "days" ? <CalendarDaysIcon aria-hidden className="size-5" /> : key === "customers" ? <UsersIcon aria-hidden className="size-5" /> : key === "invoices" ? <ReceiptTextIcon aria-hidden className="size-5" /> : <PackageIcon aria-hidden className="size-5" />}
-                </span>
-                <span className="min-w-0 flex-1 font-semibold">{t(`view.${key}`)}</span>
-                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
-              </button>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      <section className={cn("flex flex-col gap-3", mobileView == null ? "web-only" : "android-sales-results")} data-mobile-selected={mobileView != null}>
-        {mobileView ? (
-          <div className="app-only flex flex-col items-center gap-3.5">
-            <div className="flex w-full items-center justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileView(null);
-                  setQuery("");
-                  setSearchExpanded(false);
-                }}
-                className="flex items-center gap-1 rounded-full border bg-accent/70 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-accent"
-              >
-                <ChevronLeftIcon aria-hidden className="size-4 rtl:rotate-180" />
-                {t("chooseSalesView")}
-              </button>
-              <span className="rounded-full border border-primary/20 bg-accent px-3 py-1 text-xs font-bold text-primary tabular-nums">
-                {t(`viewTitle.${currentView}`, { count })}
-              </span>
-            </div>
-
-            <div className="flex w-full flex-col items-center gap-1.5 rounded-2xl border border-primary/15 bg-accent/50 px-4 py-4 text-center">
-              <span className="flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-card text-primary shadow-xs">
-                {currentView === "days" ? (
-                  <CalendarDaysIcon aria-hidden className="size-5" />
-                ) : currentView === "customers" ? (
-                  <UsersIcon aria-hidden className="size-5" />
-                ) : currentView === "invoices" ? (
-                  <ReceiptTextIcon aria-hidden className="size-5" />
-                ) : (
-                  <PackageIcon aria-hidden className="size-5" />
-                )}
-              </span>
-              <h3 className="text-lg font-extrabold text-foreground">{t(`view.${currentView}`)}</h3>
-              <span className="mt-0.5 h-1 w-9 rounded-full bg-primary/55" />
-            </div>
-
-            <div className="flex w-full justify-center">
-              {!searchExpanded && !query ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchExpanded(true)}
-                  aria-label={t(`searchView.${currentView}`)}
-                  className="flex size-11 items-center justify-center rounded-full border border-primary/30 bg-card text-primary shadow-sm transition-all duration-300 hover:scale-105 hover:bg-accent active:scale-95"
-                >
-                  <SearchIcon aria-hidden className="size-5" />
-                </button>
-              ) : (
-                <div className="relative w-full animate-in fade-in zoom-in-95 duration-200">
-                  <SearchIcon aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-primary" />
-                  <input
-                    autoFocus
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={t(`searchView.${currentView}`)}
-                    className="h-11 w-full rounded-full border border-primary/40 bg-card ps-10 pe-10 text-sm shadow-xs outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (query) setQuery("");
-                      else setSearchExpanded(false);
-                    }}
-                    className="absolute end-2.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <XIcon aria-hidden className="size-4" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-        <div role="tablist" aria-label={t("salesViews")} className="web-only grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
-          {(["days", "customers", "invoices", "products"] as SalesView[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={view === key}
-              onClick={() => {
-                setView(key);
-                setAll(false);
-              }}
-              className={cn("rounded-lg px-2 py-1.5 text-xs font-semibold sm:text-sm", view === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-            >
-              {t(`view.${key}`)}
-            </button>
-          ))}
+    <div role="dialog" aria-modal aria-label={t(`view.${currentView}`)} className="fixed inset-0 z-[70] overflow-y-auto bg-background">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10">
+        <div className="sticky top-0 z-10 -mx-4 flex items-center gap-3 bg-background/95 px-4 py-2 backdrop-blur">
+          <button type="button" onClick={onClose} aria-label={t("close")} className="flex size-10 items-center justify-center rounded-full border bg-accent/70 text-primary hover:bg-accent">
+            <XIcon aria-hidden className="size-5" />
+          </button>
+          <h2 className="min-w-0 flex-1 truncate text-lg font-bold">{t(`view.${currentView}`)}</h2>
+          <span className="rounded-full border border-primary/20 bg-accent px-3 py-1 text-xs font-bold text-primary tabular-nums">{t(`viewTitle.${currentView}`, { count })}</span>
         </div>
-        <div className="web-only flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {t(`viewTitle.${currentView}`, { count })}
-          </h3>
-          <label className="relative w-full sm:w-64">
-            <span className="sr-only">{t(`searchView.${currentView}`)}</span>
-            <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t(`searchView.${currentView}`)}
-              className="h-9 w-full rounded-full border border-input bg-card ps-9 pe-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-            />
-          </label>
-        </div>
-
+        <label className="relative">
+          <span className="sr-only">{t(`searchView.${currentView}`)}</span>
+          <SearchIcon aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-primary" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t(`searchView.${currentView}`)}
+            className="h-11 w-full rounded-full border border-primary/40 bg-card ps-10 pe-3 text-sm shadow-xs outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30"
+          />
+        </label>
         {count === 0 ? (
           <p className="rounded-2xl border border-dashed py-8 text-center text-sm text-muted-foreground">{t("noSales")}</p>
         ) : (
@@ -785,8 +853,8 @@ function Sales({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
         <p className="px-1 text-xs text-muted-foreground">
           {t("lineCommissionNote", { total: formatNumber(totalCommission) })} {t("sisterNote")}
         </p>
-      </section>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -825,53 +893,6 @@ function InvoiceTags({ names }: { names: string[] }) {
 }
 
 // ---------------------------------------------------------------- tab 3: collections
-function Collections({ detail, clock }: { detail: RepDetail; clock: MonthClock }) {
-  const t = useTranslations("app2");
-  const locale = useLocale() as Locale;
-  const r = detail.rep.result;
-  const c = detail.collections;
-  return (
-    <>
-      <section aria-label={t("collectedMonth")} className="relative isolate overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-[#805a34] via-[#704a2a] to-[#54381f] p-5 text-white shadow-lg shadow-[#4a2d16]/15 sm:p-6">
-        <div aria-hidden className="pointer-events-none absolute -end-16 -top-20 size-56 rounded-full bg-amber-300/15 blur-3xl" />
-        <div className="relative flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-amber-100 ring-1 ring-white/15">
-              <CoinsIcon aria-hidden className="size-5" />
-            </span>
-            <p className="text-sm font-semibold text-white/90">{t("collectedMonth")}</p>
-          </div>
-          <span dir="ltr" className="shrink-0 rounded-full border border-[#3b2414]/80 bg-[#3b2414]/75 px-3 py-1.5 text-xs font-bold text-white tabular-nums">
-            {formatPercent(r.collectionRatio)}
-          </span>
-        </div>
-        <p dir={locale === "ar" ? "rtl" : "ltr"} className="relative mt-3 flex items-baseline gap-2 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
-          <span dir="ltr">{formatNumber(r.collections)}</span>
-          <span className="text-base font-semibold text-white/80">{locale === "ar" ? "ج.م" : "EGP"}</span>
-        </p>
-      </section>
-      <Group title={t("bySource")}>
-        <Row icon={<WalletIcon aria-hidden className="size-4" />} label={t("payments")} value={formatNumber(c.payment)} />
-        <Row icon={<ReceiptTextIcon aria-hidden className="size-4" />} label={t("cheques")} value={formatNumber(c.cheque)} />
-        <Row icon={<BanknoteIcon aria-hidden className="size-4" />} label={t("treasury")} value={formatNumber(c.manual)} />
-        {c.refund ? <Row icon={<CircleMinusIcon aria-hidden className="size-4" />} label={t("refunds")} value={formatNumber(c.refund)} tone="bad" /> : null}
-      </Group>
-      {detail.rep.odooUserId ? (
-        <CollectionCustomers repKey={detail.rep.key} debtToday={detail.rep.receivables == null ? "—" : formatCurrency(detail.rep.receivables, locale)} />
-      ) : (
-        <Group title={t("customersOwe")}>
-          <Row
-            icon={<UsersIcon aria-hidden className="size-4" />}
-            label={t("debtToday")}
-            sub={clock.closed ? t("debtClosed") : t("debtSub")}
-            value={detail.rep.receivables == null ? "—" : formatCurrency(detail.rep.receivables, locale)}
-          />
-        </Group>
-      )}
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- tab 4: statement
 function Statement({ detail, settings }: { detail: RepDetail; settings: CommissionSettings }) {
   const t = useTranslations("app2");
@@ -895,14 +916,11 @@ function Statement({ detail, settings }: { detail: RepDetail; settings: Commissi
 
   return (
     <div className="mx-auto w-full max-w-xl rounded-2xl border bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between border-b border-dashed pb-3">
-        <span className="flex items-center gap-2 text-sm font-semibold">
-          <SparklesIcon aria-hidden className="size-4 text-primary" />
-          {t("statementTitle")}
+      <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-br from-[#805a34] via-[#704a2a] to-[#54381f] px-4 py-3.5 text-white">
+        <span className="flex size-8 items-center justify-center rounded-lg bg-white/15">
+          <SparklesIcon aria-hidden className="size-4" />
         </span>
-        <span className="inline-flex items-center rounded-lg border border-success/40 bg-success-soft px-2.5 py-1 text-xs font-semibold text-success">
-          {t(`level.${r.regime}Short`)}
-        </span>
+        <span className="text-sm font-bold">{t("statementTitle")}</span>
       </div>
 
       <ul className="flex flex-col gap-2 border-b border-dashed py-3">

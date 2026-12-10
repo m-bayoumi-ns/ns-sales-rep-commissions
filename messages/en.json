@@ -705,11 +705,7 @@
       "full": "Full system — Product Category commissions remain independent of achievement",
       "old": "Old-system tiers apply to other products; exceed {old}% to enter the full system",
       "low": "Below {low}% — {rate}% on other products; Product Category commissions remain",
-      "noTarget": "No target set this month",
-      "fullShort": "Full system",
-      "oldShort": "Old system",
-      "lowShort": "Low rate + Product Category",
-      "noTargetShort": "No target"
+      "noTarget": "No target set this month"
     },
     "chip": {
       "full": "Bonuses on",
@@ -729,11 +725,11 @@
     "tab": {
       "summary": "Summary",
       "sales": "Sales",
-      "collections": "Collections",
+      "collections": "Customers",
       "statement": "Statement",
-      "account": "Account",
       "navigation": "App navigation",
-      "home": "Home"
+      "home": "Home",
+      "more": "More"
     },
     "footerLive": "Updates automatically every few minutes as invoices and payments are posted.",
     "footerClosed": "Final figures for a closed month.",
@@ -779,17 +775,11 @@
     "topCustomers": "Top customers",
     "sisterNote": "Group (sister) companies are not counted.",
     "invoicesN": "{count, plural, one {# invoice} other {# invoices}}",
-    "collectedMonth": "Collected this month",
     "ofSales": "{pct} of your sales",
-    "bySource": "By source",
     "payments": "Payments",
     "cheques": "Cheques collected",
     "treasury": "Treasury receipts",
     "refunds": "Refunds",
-    "customersOwe": "My customers",
-    "debtToday": "They owe today",
-    "debtClosed": "Shown for the current month only",
-    "debtSub": "Total open debt of your customers",
     "latestDays": "Latest collection days",
     "statementTitle": "Commission statement",
     "priceFrom": "price {from}+",
@@ -804,8 +794,6 @@
     "teamSalesToDate": "Sales {sales} of target to date {target}",
     "flagged": "Below the minimum",
     "notLinked": "not linked",
-    "salesViews": "Sales views",
-    "chooseSalesView": "Choose a commission view",
     "view": {
       "products": "By product",
       "invoices": "By invoice",
@@ -837,7 +825,26 @@
     "refundsN": "{count, plural, one {# credit note} other {# credit notes}}",
     "dayQty": "Meters",
     "daySales": "Sales",
-    "egp": "EGP"
+    "egp": "EGP",
+    "totalSub": "Total {value}",
+    "ofTotalSub": "Of total {value}",
+    "noOdooCustomers": "This seller isn't linked to an Odoo user, so there's no customer data.",
+    "monthsTitle": "Your sales by month",
+    "monthsSub": "Tap a month to see its details",
+    "monthsFailed": "Couldn't load the months right now.",
+    "commissionN": "Commission {amount}",
+    "allMonths": "All months",
+    "commission": "Commission",
+    "toDateSub": "To date {value}",
+    "ofTotalTarget": "of the total target",
+    "salesBy": "Sales & commission by",
+    "viewSub": {
+      "days": "Each day's sales and commission",
+      "customers": "Each customer's invoices, sales and commission",
+      "invoices": "Every invoice and return with its commission",
+      "products": "The products you sold and their commission"
+    },
+    "close": "Close"
   },
   "account": {
     "title": "My account",
@@ -1160,22 +1167,10 @@
     "more": "Step-by-step guide"
   },
   "insights": {
-    "customersOwe": "My customers",
-    "debtToday": "My customers' debts",
-    "openList": "Tap to see each customer: what they owe, how late, and who to collect from first",
-    "hideList": "Tap to hide the list",
-    "loadingDebts": "Loading your customers' debts…",
-    "loadingSales": "Analysing 24 months of your sales…",
     "failed": "Couldn't load this right now. Try again in a moment.",
     "owedTotal": "Owed in total",
     "overdueTotal": "Overdue",
     "lateCustomers": "Late customers",
-    "urgentCustomers": "Urgent",
-    "filter": {
-      "overdue": "Late",
-      "urgent": "Urgent",
-      "all": "All"
-    },
     "searchCustomer": "Search customer",
     "refresh": "Refresh",
     "noneHere": "No customers here.",
@@ -1223,9 +1218,7 @@
     "howCollect5": "Your note counts: a promised date still ahead halves the priority until that day; once the date passes and the money is still late, it rises by half (\"Promise missed\"). Notes are saved for you and your manager; Odoo is never changed.",
     "salesTitle": "Customers you can sell to",
     "salesSub": "Who stopped buying, who's late for their usual order, who's down on last year — and what to offer them",
-    "customers24": "Customers (24 months)",
     "regulars": "Active",
-    "opportunities": "To visit",
     "noOpportunities": "No customers need a visit right now.",
     "regular": "Active",
     "signal": {
@@ -1249,6 +1242,93 @@
     "howSales4": "\"To win back\" = the larger of: the drop on the same months last year (EGP), or their monthly average (of both years) × the months they're late after their cycle (up to 6).",
     "howSales5": "Order = that amount, ×1.5 for an active customer. Customers with debt late over 60 days drop down (×0.3) and get \"Collect before selling on credit\" — collect first, then sell.",
     "howSales6": "Open a customer to see the products they buy most (share of their last 12 months) and the products they bought in the 24 months but not at all in the last 3 — the first things to offer.",
-    "monthlyAvg": "Monthly average: this year {now} · last year {before}"
+    "monthlyAvg": "Monthly average: this year {now} · last year {before}",
+    "debtsTitle": "Customer debts",
+    "debtsSub": "Opening · this month · collected",
+    "owedNow": "Owed now",
+    "leftAfterCollections": "Left after collections",
+    "collectedShort": "Collected",
+    "openingDebt": "Owed at the start of the month",
+    "openingDebtSub": "What your customers owed on day 1",
+    "addedDebt": "Added during the month",
+    "addedDebtSub": "This month's invoices after returns",
+    "totalDebt": "Total owed",
+    "collected": "Collected",
+    "rateOfTotal": "Collected of total owed",
+    "owedNowLong": "Owed now (left after collections)",
+    "debtMovementFailed": "Couldn't load the debt movement right now.",
+    "followTitle": "Debt follow-up & collection",
+    "followSub": "Who's late, who's not due yet, instalments",
+    "notDueCustomers": "Not due",
+    "allDebtors": "All debtors",
+    "group": {
+      "veryOld": "Urgent (1y+)",
+      "late": "Late",
+      "notDue": "Not due",
+      "instalments": "Instalments"
+    },
+    "noInstalments": "No instalment customers.",
+    "lateInstalments": "Late instalments",
+    "lateInstalmentsN": "{count} late",
+    "onSchedule": "On schedule",
+    "owes": "Owes",
+    "nextInstalment": "Next instalment {date} · {amount}",
+    "limitUse": "Limit {limit} · {pct}",
+    "noLimit": "No credit limit set in Odoo",
+    "daysLate": "{days} days late",
+    "howFollow2": "Urgent = an invoice over a year late. Late = something late, under a year. Not due = nothing past due.",
+    "howFollow4": "Instalments = an invoice split over several due dates, or payment terms named as instalments. Limit = the customer's credit limit in Odoo.",
+    "allCustomers": "All customers",
+    "inactive": "Inactive",
+    "needVisit": "Need a visit: {count}"
+  },
+  "more": {
+    "title": "More",
+    "sub": "Odoo portal, support and account",
+    "portal": "Odoo portal",
+    "portalNote": "These open the Odoo portal in a new tab. Sign in there with your Odoo user.",
+    "tiles": {
+      "announcements": {
+        "title": "Announcements",
+        "sub": "Management messages and offers"
+      },
+      "newTicket": {
+        "title": "New ticket",
+        "sub": "Ask or request from any department"
+      },
+      "tickets": {
+        "title": "My tickets",
+        "sub": "Follow your tickets and replies"
+      },
+      "leads": {
+        "title": "Leads & orders",
+        "sub": "Each order's stage"
+      },
+      "stock": {
+        "title": "Product availability",
+        "sub": "Stock and price"
+      },
+      "colors": {
+        "title": "Product colours",
+        "sub": "All colours of a product in a warehouse"
+      },
+      "ledger": {
+        "title": "Customer ledger",
+        "sub": "A customer's balance and movements"
+      },
+      "activities": {
+        "title": "Activities",
+        "sub": "What's asked of you"
+      }
+    },
+    "support": {
+      "title": "Support & questions",
+      "sub": "Message us on WhatsApp"
+    },
+    "supportText": "Hello, I have a question about the Naguib Selim commissions app.",
+    "account": {
+      "title": "Account",
+      "sub": "Password, language, theme and sign-out"
+    }
   }
 }

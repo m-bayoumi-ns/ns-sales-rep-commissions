@@ -1,13 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { ChartNoAxesCombinedIcon, CoinsIcon, FileTextIcon, UserRoundCogIcon } from "lucide-react";
+import { ChartNoAxesCombinedIcon, FileTextIcon, LayoutGridIcon, UsersIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 
 export type AppSection = "summary" | "sales" | "collections" | "statement";
-type NavigationSection = AppSection | "account";
+type NavigationSection = AppSection | "more";
 
 export function AndroidBottomNav({
   active,
@@ -25,7 +25,7 @@ export function AndroidBottomNav({
     pathname: "/commissions" as const,
     query: { section, ...(month ? { month } : {}), ...(rep ? { rep } : {}) },
   });
-  const accountLink = { pathname: "/account" as const, query: { ...(month ? { month } : {}), ...(rep ? { rep } : {}) } };
+  const moreLink = { pathname: "/more" as const, query: { ...(month ? { month } : {}), ...(rep ? { rep } : {}) } };
   const itemClass = (selected: boolean) =>
     cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-medium leading-none transition-colors", selected ? "text-primary" : "text-muted-foreground hover:text-foreground");
 
@@ -47,9 +47,9 @@ export function AndroidBottomNav({
   return (
     <nav aria-label={t("navigation")} dir="rtl" className="android-bottom-nav app-only fixed inset-x-0 bottom-0 z-50 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgb(0_0_0/0.08)] backdrop-blur">
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-stretch px-2">
-        <Link href={accountLink} aria-current={active === "account" ? "page" : undefined} className={itemClass(active === "account")}>
-          <UserRoundCogIcon aria-hidden className="size-5" />
-          <span className="truncate">{t("account")}</span>
+        <Link href={moreLink} aria-current={active === "more" ? "page" : undefined} className={itemClass(active === "more")}>
+          <LayoutGridIcon aria-hidden className="size-5" />
+          <span className="truncate">{t("more")}</span>
         </Link>
         {sectionItem("sales", ChartNoAxesCombinedIcon)}
         <div className="relative flex min-w-0 flex-col items-center justify-end pb-1">
@@ -65,7 +65,7 @@ export function AndroidBottomNav({
           )}
           <span className={cn("relative z-10 mb-1 whitespace-nowrap text-[10px] font-semibold leading-none", active === "summary" ? "text-primary" : "text-muted-foreground")}>{t("home")}</span>
         </div>
-        {sectionItem("collections", CoinsIcon)}
+        {sectionItem("collections", UsersIcon)}
         {sectionItem("statement", FileTextIcon)}
       </div>
     </nav>

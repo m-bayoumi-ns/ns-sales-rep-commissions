@@ -99,7 +99,7 @@ async function Account({ searchParams }: { searchParams: PageProps<"/[locale]/ac
           notificationsWorking={notificationsWorking}
         />
       )}
-      {user.mustChangePassword ? null : <AndroidBottomNav active="account" month={month} rep={rep} />}
+      {user.mustChangePassword ? null : <AndroidBottomNav active="more" month={month} rep={rep} />}
     </div>
   );
 }
