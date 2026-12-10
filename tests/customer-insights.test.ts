@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionPlan, salesOpportunities } from "@/lib/commissions/customer-insights";
+import { collectionPlan, instalmentCustomers, salesOpportunities } from "@/lib/commissions/customer-insights";
 
 const today = "2026-12-08";
 
@@ -89,5 +89,30 @@ describe("sales opportunities", () => {
     const held = salesOpportunities(invoices, [], [], [], new Set([3]), today).opportunities[0];
     expect(held.collectFirst).toBe(true);
     expect(held.score).toBeCloseTo(plain.score * 0.3);
+  });
+});
+
+describe("instalmentCustomers", () => {
+  const today = "2026-12-10";
+  it("finds an invoice split into several due dates, with late and next instalments and limit use", () => {
+    const items = [
+      { partnerId: 1, partnerName: "Split", ref: "INV/1", date: "2026-09-01", due: "2026-10-01", residual: 1000 },
+      { partnerId: 1, partnerName: "Split", ref: "INV/1", date: "2026-09-01", due: "2026-11-01", residual: 1000 },
+      { partnerId: 1, partnerName: "Split", ref: "INV/1", date: "2026-09-01", due: "2027-01-01", residual: 1000 },
+      { partnerId: 2, partnerName: "Plain", ref: "INV/2", date: "2026-11-01", due: "2026-12-01", residual: 500 },
+    ];
+    const rows = instalmentCustomers(items, [{ partnerId: 1, creditLimit: 6000, paymentTerm: "3 Months" }], today);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].lateInstalments).toBe(2);
+    expect(rows[0].lateAmount).toBe(2000);
+    expect(rows[0].next).toEqual({ due: "2027-01-01", amount: 1000 });
+    expect(rows[0].limitUsedPct).toBe(50);
+  });
+
+  it("counts a customer whose payment term is named as instalments", () => {
+    const items = [{ partnerId: 3, partnerName: "Term", ref: "INV/3", date: "2026-11-01", due: "2027-02-01", residual: 800 }];
+    const rows = instalmentCustomers(items, [{ partnerId: 3, creditLimit: null, paymentTerm: "تقسيط 6 شهور" }], today);
+    expect(rows[0].plans[0].instalments).toHaveLength(1);
+    expect(rows[0].limitUsedPct).toBeNull();
   });
 });

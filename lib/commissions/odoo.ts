@@ -454,6 +454,50 @@ export function getReceivables(repIds: number[]): Promise<RepReceivable[]> {
   );
 }
 
+// ---------------------------------------------------------------- debt movement of the month
+export type DebtMovement = { opening: number; added: number };
+
+/**
+ * The rep's customers' debt at the start of the month (gross: customers in credit are not deducted, like
+ * "debt today") and the debt added during it (invoices − credit notes posted in the month).
+ */
+export function getDebtMovement(repId: number, monthStart: string): Promise<DebtMovement> {
+  return cached(`customer-debt-movement:${repId}:${monthStart}`, 30 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    if (!catalog.customerAccountIds.length) return { opening: 0, added: 0 };
+    const base = [
+      ["account_id", "in", catalog.customerAccountIds],
+      ["parent_state", "=", "posted"],
+      ["partner_id", "not in", icList(catalog)],
+      ["partner_id.user_id", "=", repId],
+    ] as const;
+    const [before, during] = await Promise.all([
+      readGroup("account.move.line", [...base, ["date", "<", monthStart]], ["balance:sum"], ["partner_id"], { timeoutMs: 110_000 }),
+      readGroup("account.move.line", [...base, ["date", ">=", monthStart], ["move_id.move_type", "in", ["out_invoice", "out_refund"]]], ["balance:sum"], ["partner_id"], { timeoutMs: 110_000 }),
+    ]);
+    const opening = before.reduce((sum, row) => sum + Math.max(0, Number(row.balance) || 0), 0);
+    const added = during.reduce((sum, row) => sum + (Number(row.balance) || 0), 0);
+    return { opening: Math.round(opening * 100) / 100, added: Math.round(added * 100) / 100 };
+  }, { staleMs: 6 * 60 * MINUTE });
+}
+
+/** A customer's credit limit and payment terms (to spot internal instalment customers). */
+export type PartnerCredit = { partnerId: number; creditLimit: number | null; paymentTerm: string | null };
+type PartnerCreditRow = { id: number; credit_limit?: number | false; property_payment_term_id?: Many2one };
+
+export async function getPartnerCredit(ids: number[]): Promise<PartnerCredit[]> {
+  if (!ids.length) return [];
+  const read = async (fields: string[]) =>
+    (await Promise.all(chunk(ids, 1000).map((part) => searchRead<PartnerCreditRow>("res.partner", [["id", "in", part]], ["id", ...fields])))).flat();
+  // Credit limits are an Odoo option; without it only the payment terms are read.
+  const rows = await read(["credit_limit", "property_payment_term_id"]).catch(() => read(["property_payment_term_id"]));
+  return rows.map((row) => ({
+    partnerId: row.id,
+    creditLimit: typeof row.credit_limit === "number" && row.credit_limit > 0 ? row.credit_limit : null,
+    paymentTerm: m2oName(row.property_payment_term_id ?? false),
+  }));
+}
+
 // ---------------------------------------------------------------- customer insights (collections & sales guidance)
 /** One open (not yet fully paid) receivable entry of a customer: an invoice, or a credit not yet used. */
 export type OpenItem = { partnerId: number; partnerName: string; ref: string; date: string; due: string; residual: number };

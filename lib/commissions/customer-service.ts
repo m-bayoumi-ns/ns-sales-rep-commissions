@@ -1,11 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import type { AppUser } from "@/lib/auth/types";
-import { addDays, currentMonth, today as todayIso } from "@/lib/finance/core";
-import { type CollectionCustomer, collectionPlan, type CustomerNote, NOTE_REASONS, type SalesCustomer, salesOpportunities } from "./customer-insights";
-import { getCustomerInvoices, getCustomerProducts, getCustomerReceipts, getOpenItems } from "./odoo";
+import { addDays, currentMonth, monthBounds, today as todayIso } from "@/lib/finance/core";
+import { type CollectionCustomer, collectionPlan, type CustomerNote, type InstalmentCustomer, instalmentCustomers, NOTE_REASONS, type SalesCustomer, salesOpportunities } from "./customer-insights";
+import { type DebtMovement, getCustomerInvoices, getCustomerProducts, getCustomerReceipts, getDebtMovement, getOpenItems, getPartnerCredit } from "./odoo";
 import { customerNotesPath, readJson, writeJson } from "./storage";
-import { loadMonthSetup, visibleReps } from "./view";
+import { availableMonths, getCommissionsView, loadMonthSetup, visibleReps } from "./view";
 
 /** The Odoo salesperson behind a seller the signed-in user may see (null = not allowed / not linked). */
 async function allowedRep(user: AppUser | null, repKey: string) {
@@ -17,7 +17,9 @@ async function allowedRep(user: AppUser | null, repKey: string) {
 
 const readNotes = async (repId: number) => (await readJson<Record<string, CustomerNote>>(customerNotesPath(repId))) ?? {};
 
-export type CollectionsInsight = { ok: true; customers: CollectionCustomer[]; asOf: string } | { ok: false };
+export type CollectionsInsight =
+  | { ok: true; customers: CollectionCustomer[]; debt: DebtMovement | null; instalments: InstalmentCustomer[]; asOf: string }
+  | { ok: false };
 
 /** The seller's customers who owe money, in the order to collect, with their notes. */
 export async function collectionsInsightFor(user: AppUser | null, repKey: string): Promise<CollectionsInsight> {
@@ -25,8 +27,18 @@ export async function collectionsInsightFor(user: AppUser | null, repKey: string
   if (!allowed) return { ok: false };
   try {
     const today = todayIso();
-    const [items, receipts, notes] = await Promise.all([getOpenItems(allowed.repId), getCustomerReceipts(allowed.repId, addDays(today, -365)), readNotes(allowed.repId)]);
-    return { ok: true, customers: collectionPlan(items, receipts, notes, today), asOf: today };
+    const [items, receipts, notes, debt] = await Promise.all([
+      getOpenItems(allowed.repId),
+      getCustomerReceipts(allowed.repId, addDays(today, -365)),
+      readNotes(allowed.repId),
+      // The month's debt movement is a nice-to-have: the list still loads without it.
+      getDebtMovement(allowed.repId, monthBounds(currentMonth())[0]).catch((error) => {
+        console.error("[customers] debt movement failed:", error);
+        return null;
+      }),
+    ]);
+    const credits = await getPartnerCredit([...new Set(items.map((item) => item.partnerId))]).catch(() => []);
+    return { ok: true, customers: collectionPlan(items, receipts, notes, today), debt, instalments: instalmentCustomers(items, credits, today), asOf: today };
   } catch (error) {
     console.error("[customers] collections insight failed:", error);
     return { ok: false };
@@ -53,6 +65,34 @@ export async function salesInsightFor(user: AppUser | null, repKey: string): Pro
     return { ok: true, ...salesOpportunities(invoices, products24, products12, products3, overdue60, today), asOf: today };
   } catch (error) {
     console.error("[customers] sales insight failed:", error);
+    return { ok: false };
+  }
+}
+
+export type MonthSummary = { month: string; closed: boolean; sales: number; target: number | null; targetToDate: number | null; achievement: number | null; commission: number };
+export type MonthsInsight = { ok: true; months: MonthSummary[] } | { ok: false };
+
+/** The seller's sales, target, achievement and commission for each visible month (newest first, up to 12). */
+export async function monthsSummaryFor(user: AppUser | null, repKey: string): Promise<MonthsInsight> {
+  if (!user || user.mustChangePassword) return { ok: false };
+  try {
+    const months = (await availableMonths()).slice(0, 12);
+    const out: MonthSummary[] = [];
+    for (let index = 0; index < months.length; index += 4) {
+      const batch = await Promise.all(
+        months.slice(index, index + 4).map(async (month) => {
+          const view = await getCommissionsView(user, month, repKey);
+          const rep = view.reps.find((entry) => entry.key === String(repKey));
+          if (!rep) return null;
+          const { result } = rep;
+          return { month, closed: view.clock.closed, sales: result.sales, target: result.totalTarget, targetToDate: result.totalTargetToDate, achievement: result.achievement, commission: result.total };
+        }),
+      );
+      out.push(...batch.filter((row): row is MonthSummary => row != null));
+    }
+    return { ok: true, months: out };
+  } catch (error) {
+    console.error("[customers] months summary failed:", error);
     return { ok: false };
   }
 }

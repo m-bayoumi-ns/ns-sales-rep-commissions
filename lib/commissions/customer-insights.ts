@@ -133,6 +133,74 @@ export function collectionPlan(
   return out;
 }
 
+// ---------------------------------------------------------------- instalments
+export type Instalment = { due: string; amount: number; lateDays: number };
+export type InstalmentPlan = { ref: string; date: string; instalments: Instalment[] };
+export type InstalmentCustomer = {
+  partnerId: number;
+  name: string;
+  paymentTerm: string | null;
+  creditLimit: number | null;
+  owed: number;
+  /** Owed ÷ credit limit, %. */
+  limitUsedPct: number | null;
+  plans: InstalmentPlan[];
+  next: { due: string; amount: number } | null;
+  lateInstalments: number;
+  lateAmount: number;
+};
+
+const INSTALMENT_TERM = /قسط|اقساط|أقساط|تقسيط|instal/i;
+
+/**
+ * Customers on internal instalments: an open invoice split into several due dates (an instalment payment term),
+ * or a payment term named as instalments. Each with what's left of every plan, the next instalment, late ones,
+ * and how much of their credit limit they use.
+ */
+export function instalmentCustomers(
+  items: { partnerId: number; partnerName: string; ref: string; date: string; due: string; residual: number }[],
+  credits: { partnerId: number; creditLimit: number | null; paymentTerm: string | null }[],
+  today: string,
+): InstalmentCustomer[] {
+  const creditBy = new Map(credits.map((row) => [row.partnerId, row]));
+  const out: InstalmentCustomer[] = [];
+  for (const [partnerId, rows] of Map.groupBy(items, (item) => item.partnerId)) {
+    const owed = round(rows.reduce((sum, row) => sum + row.residual, 0));
+    if (owed < 1) continue;
+    const credit = creditBy.get(partnerId);
+    const open = rows.filter((row) => row.residual > 0.5);
+    const byRef = [...Map.groupBy(open, (row) => row.ref || `#${row.date}`).entries()];
+    const split = byRef.filter(([, lines]) => new Set(lines.map((line) => line.due)).size > 1);
+    const namedTerm = credit?.paymentTerm != null && INSTALMENT_TERM.test(credit.paymentTerm);
+    if (!split.length && !namedTerm) continue;
+    const plans = (split.length ? split : byRef)
+      .map(([ref, lines]) => ({
+        ref,
+        date: lines[0].date,
+        instalments: lines
+          .sort((a, b) => a.due.localeCompare(b.due))
+          .map((line) => ({ due: line.due, amount: round(line.residual), lateDays: Math.max(0, daysBetween(line.due, today)) })),
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const all = plans.flatMap((plan) => plan.instalments);
+    const late = all.filter((row) => row.lateDays > 0);
+    const upcoming = all.filter((row) => row.lateDays === 0).sort((a, b) => a.due.localeCompare(b.due))[0] ?? null;
+    out.push({
+      partnerId,
+      name: rows[0].partnerName,
+      paymentTerm: credit?.paymentTerm ?? null,
+      creditLimit: credit?.creditLimit ?? null,
+      owed,
+      limitUsedPct: credit?.creditLimit ? round((owed / credit.creditLimit) * 100) : null,
+      plans,
+      next: upcoming ? { due: upcoming.due, amount: upcoming.amount } : null,
+      lateInstalments: late.length,
+      lateAmount: round(late.reduce((sum, row) => sum + row.amount, 0)),
+    });
+  }
+  return out.sort((a, b) => b.lateAmount - a.lateAmount || b.owed - a.owed);
+}
+
 // ---------------------------------------------------------------- sales
 export type ProductPick = { templateId: number; name: string; code: string | null; amount: number; share: number };
 export type SalesSignal = "silent" | "lateForCycle" | "yearlyDrop";
