@@ -2,6 +2,7 @@ import { CalendarCheck2Icon, ChevronRightIcon, ClipboardListIcon, MegaphoneIcon,
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
+import { LoadingBoundary, PageLoadingStatus } from "@/components/common/loading-status";
 import { AndroidBottomNav } from "@/components/layout/android-bottom-nav";
 import { Link } from "@/i18n/navigation";
 import { requireUser } from "@/lib/auth/dal";
@@ -45,8 +46,16 @@ function Tile({ icon: Icon, tone, title, sub }: { icon: typeof MegaphoneIcon; to
 
 const tileClass = "flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 shadow-xs transition-colors hover:bg-accent/40";
 
+export default function MorePage({ searchParams }: PageProps<"/[locale]/more">) {
+  return (
+    <LoadingBoundary fallback={<PageLoadingStatus />}>
+      <More searchParams={searchParams} />
+    </LoadingBoundary>
+  );
+}
+
 /** "More" (المزيد): the seller's Odoo portal pages (in a new tab, signed in with their own Odoo user), support, account. */
-export default async function MorePage({ searchParams }: PageProps<"/[locale]/more">) {
+async function More({ searchParams }: { searchParams: PageProps<"/[locale]/more">["searchParams"] }) {
   await connection();
   await requireUser();
   const t = await getTranslations("more");
