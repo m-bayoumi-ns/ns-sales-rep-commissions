@@ -106,17 +106,7 @@ export function RepApp({ detail, settings, clock, months, teamLink, initialTab =
 
       {tab === "collections" ? (
         rep.odooUserId ? (
-          <CustomersPage
-            repKey={rep.key}
-            debtToday={rep.receivables}
-            collected={r.collections}
-            sources={[
-              { label: t("payments"), amount: detail.collections.payment },
-              { label: t("cheques"), amount: detail.collections.cheque },
-              { label: t("treasury"), amount: detail.collections.manual },
-              { label: t("refunds"), amount: detail.collections.refund },
-            ]}
-          />
+          <CustomersPage repKey={rep.key} />
         ) : (
           <p className="rounded-2xl border border-dashed py-8 text-center text-sm text-muted-foreground">{t("noOdooCustomers")}</p>
         )

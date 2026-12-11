@@ -1756,7 +1756,6 @@ private fun DayFigurePill(
 @Composable
 private fun CollectionsSection(detail: RepDetailModel) {
     val c = LocalNsColors.current
-    val col = detail.collections
     if (detail.rep.odooUserId == null) {
         Text(
             text = tr("البياع ده مش مربوط بيوزر أودو، فمفيش بيانات عملاء.", "This seller isn't linked to an Odoo user, so there's no customer data."),
@@ -1767,17 +1766,7 @@ private fun CollectionsSection(detail: RepDetailModel) {
         )
         return
     }
-    CustomersSection(
-        repKey = detail.rep.key,
-        debtToday = detail.rep.receivables,
-        collected = detail.rep.result.collections,
-        sources = listOf(
-            tr("مدفوعات", "Payments") to col.payment,
-            tr("شيكات محصلة", "Cheques collected") to col.cheque,
-            tr("مقبوضات خزينة", "Treasury receipts") to col.manual,
-            tr("مردودات", "Refunds") to col.refund
-        )
-    )
+    CustomersSection(repKey = detail.rep.key)
 }
 
 // ============================================================================

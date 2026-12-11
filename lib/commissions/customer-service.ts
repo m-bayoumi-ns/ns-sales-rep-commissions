@@ -17,9 +17,29 @@ async function allowedRep(user: AppUser | null, repKey: string) {
 
 const readNotes = async (repId: number) => (await readJson<Record<string, CustomerNote>>(customerNotesPath(repId))) ?? {};
 
+/** This month's debt picture: start of month + added, what was collected (and how), and what is owed today. */
+export type DebtPicture = DebtMovement & {
+  collected: number;
+  sources: { payment: number; cheque: number; manual: number; refund: number };
+  owedNow: number | null;
+};
+
 export type CollectionsInsight =
-  | { ok: true; customers: CollectionCustomer[]; debt: DebtMovement | null; instalments: InstalmentCustomer[]; asOf: string }
+  | { ok: true; customers: CollectionCustomer[]; debt: DebtPicture | null; instalments: InstalmentCustomer[]; asOf: string }
   | { ok: false };
+
+/**
+ * The debt card always shows the current month, whatever month the seller picked on Home: the opening and added
+ * debt come from Odoo, the collections and today's debt from the month's commissions view.
+ */
+async function debtPicture(user: AppUser, repKey: string, repId: number): Promise<DebtPicture> {
+  const month = currentMonth();
+  const [movement, view] = await Promise.all([getDebtMovement(repId, monthBounds(month)[0]), getCommissionsView(user, month, repKey)]);
+  const detail = view.detail;
+  if (!detail) throw new Error("no rep detail for the current month");
+  const { payment, cheque, manual, refund } = detail.collections;
+  return { ...movement, collected: detail.rep.result.collections, sources: { payment, cheque, manual, refund }, owedNow: detail.rep.receivables };
+}
 
 /** The seller's customers who owe money, in the order to collect, with their notes. */
 export async function collectionsInsightFor(user: AppUser | null, repKey: string): Promise<CollectionsInsight> {
@@ -31,8 +51,8 @@ export async function collectionsInsightFor(user: AppUser | null, repKey: string
       getOpenItems(allowed.repId),
       getCustomerReceipts(allowed.repId, addDays(today, -365)),
       readNotes(allowed.repId),
-      // The month's debt movement is a nice-to-have: the list still loads without it.
-      getDebtMovement(allowed.repId, monthBounds(currentMonth())[0]).catch((error) => {
+      // The month's debt picture is a nice-to-have: the list still loads without it.
+      debtPicture(allowed.user, repKey, allowed.repId).catch((error) => {
         console.error("[customers] debt movement failed:", error);
         return null;
       }),

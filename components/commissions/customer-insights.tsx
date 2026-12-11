@@ -120,7 +120,7 @@ function SearchBox({ value, onChange, onRefresh, refreshing }: { value: string; 
  * The Customers page ("العملاء"): customers you can sell to, customer debts (opening → added → collected), and the
  * follow-up of what they owe (over a year late, late, not due, instalments). Shows the app's loader until both load.
  */
-export function CustomersPage({ repKey, debtToday, collected, sources }: { repKey: string; debtToday: number | null; collected: number; sources: { label: string; amount: number }[] }) {
+export function CustomersPage({ repKey }: { repKey: string }) {
   const [collections, setCollections] = useState<CollectionsInsight | null>(null);
   const [sales, setSales] = useState<SalesInsight | null>(null);
   const [collectionsLoading, startCollections] = useTransition();
@@ -138,18 +138,29 @@ export function CustomersPage({ repKey, debtToday, collected, sources }: { repKe
   return (
     <div className="flex flex-col gap-4">
       <SalesOpportunitiesCard data={sales} loading={salesLoading} onReload={loadSales} />
-      <DebtsCard data={collections} debtToday={debtToday} collected={collected} sources={sources} />
+      <DebtsCard data={collections} />
       <FollowUpCard data={collections} loading={collectionsLoading} onReload={loadCollections} repKey={repKey} onData={setCollections} />
     </div>
   );
 }
 
-function DebtsCard({ data, debtToday, collected, sources }: { data: CollectionsInsight; debtToday: number | null; collected: number; sources: { label: string; amount: number }[] }) {
+function DebtsCard({ data }: { data: CollectionsInsight }) {
   const t = useTranslations("insights");
+  const tc = useTranslations("app2");
   const [open, setOpen] = useState(false);
   const debt = data.ok ? data.debt : null;
   const total = debt ? debt.opening + debt.added : null;
-  const rate = total && total > 0 ? (collected / total) * 100 : null;
+  const collected = debt?.collected ?? null;
+  const debtToday = debt?.owedNow ?? null;
+  const rate = total && total > 0 && collected != null ? (collected / total) * 100 : null;
+  const sources = debt
+    ? [
+        { label: tc("payments"), amount: debt.sources.payment },
+        { label: tc("cheques"), amount: debt.sources.cheque },
+        { label: tc("treasury"), amount: debt.sources.manual },
+        { label: tc("refunds"), amount: debt.sources.refund },
+      ]
+    : [];
   const line = (label: string, value: number | null, tone: string, sub?: string, bold?: boolean) => (
     <li className="flex items-center gap-3 py-2">
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", tone)} />

@@ -113,6 +113,11 @@ private data class CollectionsData(
     val customers: List<CollectionCustomer>,
     val opening: Double?,
     val added: Double?,
+    /** This month's collections (always the current month, whatever month Home shows). */
+    val collected: Double?,
+    /** How it was collected: payments, cheques, treasury receipts, refunds. */
+    val sources: List<Double>,
+    val owedNow: Double?,
     val instalments: List<InstalmentCustomer>
 )
 
@@ -208,6 +213,10 @@ private fun parseCollectionsData(json: JSONObject): CollectionsData {
         customers = parseCollections(json),
         opening = debt?.let { if (it.isNull("opening")) null else it.optDouble("opening") },
         added = debt?.let { if (it.isNull("added")) null else it.optDouble("added") },
+        collected = debt?.let { if (it.isNull("collected")) null else it.optDouble("collected") },
+        sources = debt?.optJSONObject("sources")?.let { src -> listOf("payment", "cheque", "manual", "refund").map { src.optDouble(it, 0.0) } }
+            ?: emptyList(),
+        owedNow = debt?.let { if (it.isNull("owedNow")) null else it.optDouble("owedNow") },
         instalments = instalments
     )
 }
@@ -452,7 +461,7 @@ private fun MonthCard(m: MonthFigures, isAr: Boolean, current: Boolean = false, 
  * follow-up of what they owe (over a year late, late, not due yet, on instalments). Loads once when shown.
  */
 @Composable
-fun CustomersSection(repKey: String, debtToday: Double?, collected: Double, sources: List<Pair<String, Double>>) {
+fun CustomersSection(repKey: String) {
     val api = LocalApiClient.current ?: return
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
@@ -498,7 +507,7 @@ fun CustomersSection(repKey: String, debtToday: Double?, collected: Double, sour
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SalesOpportunitiesCard(data = salesData, loading = salesLoading, failed = salesFailed, onReload = { salesTick++ })
-        CustomerDebtsCard(data = data, loading = loading, debtToday = debtToday, collected = collected, sources = sources)
+        CustomerDebtsCard(data = data, loading = loading)
         CollectionFollowUpCard(
             data = data,
             loading = loading,
@@ -578,13 +587,22 @@ private fun FigureLine(label: String, value: Double?, accent: Color, bold: Boole
 
 /** "مديونيات العملاء": total owed this month on the face; opening, added during the month, collected and the rate inside. */
 @Composable
-private fun CustomerDebtsCard(data: CollectionsData?, loading: Boolean, debtToday: Double?, collected: Double, sources: List<Pair<String, Double>>) {
+private fun CustomerDebtsCard(data: CollectionsData?, loading: Boolean) {
     val c = LocalNsColors.current
     var open by rememberSaveable { mutableStateOf(false) }
     val opening = data?.opening
     val added = data?.added
+    val collected = data?.collected
+    val labels = listOf(
+        tr("مدفوعات", "Payments"),
+        tr("شيكات محصلة", "Cheques collected"),
+        tr("مقبوضات خزينة", "Treasury receipts"),
+        tr("مردودات", "Refunds")
+    )
+    val sources = labels.zip(data?.sources.orEmpty())
+    val debtToday = data?.owedNow
     val total = if (opening != null && added != null) opening + added else null
-    val rate = total?.takeIf { it > 0 }?.let { collected / it * 100 }
+    val rate = if (total != null && total > 0 && collected != null) collected / total * 100 else null
     SectionCard(
         title = tr("مديونيات العملاء", "Customer debts"),
         subtitle = tr("أول المدة · خلال الشهر · التحصيل", "Opening · this month · collected"),
