@@ -347,7 +347,9 @@ export function productMatches(rows: { partnerId: number; templateId: number; pr
   if (!words.length) return [];
   const byTemplate = new Map<number, ProductMatch & { buyers: Set<number> }>();
   for (const row of rows) {
-    const entry = byTemplate.get(row.templateId) ?? { templateId: row.templateId, name: row.productName, code: row.code, customers: 0, amount: 0, qty: 0, buyers: new Set<number>() };
+    // Odoo's display name repeats the code ("[001000] Name"): the code is shown on its own.
+    const name = row.productName.replace(/^\[[^\]]*\]\s*/, "") || row.productName;
+    const entry = byTemplate.get(row.templateId) ?? { templateId: row.templateId, name, code: row.code, customers: 0, amount: 0, qty: 0, buyers: new Set<number>() };
     entry.amount += row.amount;
     entry.qty += row.qty;
     if (row.amount > 0) entry.buyers.add(row.partnerId);

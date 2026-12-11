@@ -152,5 +152,6 @@ describe("productMatches", () => {
     expect(productMatches(rows, "lin 100")[0]).toMatchObject({ templateId: 10, customers: 2, amount: 70_000, qty: 140 });
     expect(productMatches(rows, "قطيفه ايطالي")[0].templateId).toBe(11);
     expect(productMatches(rows, " ")).toEqual([]);
+    expect(productMatches([{ partnerId: 1, templateId: 5, productName: "[001000] بلاك اوت", code: "001000", amount: 10, qty: 1 }], "بلاك")[0].name).toBe("بلاك اوت");
   });
 });
