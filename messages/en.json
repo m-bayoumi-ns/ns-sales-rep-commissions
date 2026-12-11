@@ -1330,5 +1330,25 @@
       "title": "Account",
       "sub": "Password, language, theme and sign-out"
     }
+  },
+  "productBuyers": {
+    "title": "Product buyers",
+    "sub": "Type a product: who bought it most, and when last",
+    "intro": "Which of your customers bought it most, and when last",
+    "search": "Type a product name or code",
+    "hint": "Type at least 2 letters of the name or code. Searches the products you sold in the last 24 months.",
+    "none": "No product by that name in your sales of the last 24 months.",
+    "failed": "Couldn't load right now. Try again in a moment.",
+    "customersN": "{count} customers",
+    "buyers": "Customers",
+    "sales": "Sales",
+    "qty": "Quantity",
+    "noBuyers": "No customer bought it in the last 24 months.",
+    "last": "Last {date}",
+    "daysAgo": "({days} days ago)",
+    "qtyN": "Quantity {qty}",
+    "source": "From Odoo: your invoices and credit notes of the last 24 months (net of tax), biggest buyers first.",
+    "back": "Back",
+    "noRep": "This page is for sellers linked to an Odoo user."
   }
 }

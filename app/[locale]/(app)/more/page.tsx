@@ -1,4 +1,4 @@
-import { CalendarCheck2Icon, ChevronRightIcon, ClipboardListIcon, MegaphoneIcon, MessageCircleIcon, PackageSearchIcon, PaletteIcon, PlusCircleIcon, ReceiptTextIcon, TicketIcon, UserRoundCogIcon } from "lucide-react";
+import { CalendarCheck2Icon, ChevronRightIcon, ClipboardListIcon, MegaphoneIcon, MessageCircleIcon, PackageIcon, PackageSearchIcon, PaletteIcon, PlusCircleIcon, ReceiptTextIcon, TicketIcon, UserRoundCogIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -59,6 +59,7 @@ async function More({ searchParams }: { searchParams: PageProps<"/[locale]/more"
   await connection();
   await requireUser();
   const t = await getTranslations("more");
+  const t2 = await getTranslations("productBuyers");
   const locale = await getLocale();
   const params = await searchParams;
   const month = Array.isArray(params.month) ? params.month[0] : params.month;
@@ -78,7 +79,10 @@ async function More({ searchParams }: { searchParams: PageProps<"/[locale]/more"
         </a>
       ))}
       <p className="px-1 text-xs text-muted-foreground">{t("portalNote")}</p>
-      <a href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(t("supportText"))}`} target="_blank" rel="noopener noreferrer" className={cn(tileClass, "mt-2")}>
+      <Link href={{ pathname: "/more/product-buyers", query: { ...(month ? { month } : {}), ...(rep ? { rep } : {}) } }} className={cn(tileClass, "mt-2")}>
+        <Tile icon={PackageIcon} tone="bg-teal-500/12 text-teal-600 dark:text-teal-300" title={t2("title")} sub={t2("sub")} />
+      </Link>
+      <a href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(t("supportText"))}`} target="_blank" rel="noopener noreferrer" className={tileClass}>
         <Tile icon={MessageCircleIcon} tone="bg-[#25D366]/15 text-[#128C7E]" title={t("support.title")} sub={t("support.sub")} />
       </a>
       <Link href={{ pathname: "/account", query: { ...(month ? { month } : {}), ...(rep ? { rep } : {}) } }} className={tileClass}>

@@ -2,10 +2,10 @@
 
 import { readSessionUser } from "@/lib/auth/dal";
 import type { CustomerNote } from "./customer-insights";
-import { type CollectionsInsight, collectionsInsightFor, type MonthsInsight, monthsSummaryFor, type SalesInsight, salesInsightFor, saveCustomerNoteFor } from "./customer-service";
+import { type CollectionsInsight, collectionsInsightFor, type MonthsInsight, monthsSummaryFor, productBuyersFor, type ProductBuyers, productSearchFor, type ProductSearch, type SalesInsight, salesInsightFor, saveCustomerNoteFor } from "./customer-service";
 import { getCommissionsView, type MonthClock, type RepDetail } from "./view";
 
-export type { CollectionsInsight, MonthsInsight, SalesInsight };
+export type { CollectionsInsight, MonthsInsight, ProductBuyers, ProductSearch, SalesInsight };
 
 /** The seller's customers who owe money, in the order to collect, with their notes (website). */
 export async function loadCollectionsInsight(repKey: string): Promise<CollectionsInsight> {
@@ -38,4 +38,14 @@ export async function loadMonthDetail(month: string, repKey: string): Promise<{ 
     console.error("[sales] month detail failed:", error);
     return { ok: false };
   }
+}
+
+/** Products the seller sold that match a name or code (website "Product buyers"). */
+export async function searchSoldProducts(repKey: string, query: string): Promise<ProductSearch> {
+  return productSearchFor(await readSessionUser(), repKey, query);
+}
+
+/** The seller's customers who bought a product, with their last purchase. */
+export async function loadProductBuyers(repKey: string, templateId: number): Promise<ProductBuyers> {
+  return productBuyersFor(await readSessionUser(), repKey, templateId);
 }

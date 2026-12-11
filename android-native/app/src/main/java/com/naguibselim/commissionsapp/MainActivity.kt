@@ -410,6 +410,7 @@ private fun MainAuthenticatedShell(
 
                     MainNavDestination.ODOO -> CompositionLocalProvider(LocalApiClient provides viewModel.api) {
                         OdooScreen(
+                            repKey = state.commissionsData?.detail?.rep?.key,
                             onExit = { viewModel.navigateTo(MainNavDestination.COMMISSIONS) },
                             onOpenAccount = { viewModel.navigateTo(MainNavDestination.ACCOUNT) }
                         )

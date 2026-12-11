@@ -506,6 +506,39 @@ export type CustomerReceipt = { partnerId: number; date: string; amount: number 
 /** A posted invoice (+) or credit note (−) of the rep, net of tax, by customer. */
 export type CustomerInvoice = { partnerId: number; partnerName: string; date: string; amount: number };
 /** A customer's purchases of one product over a period (net of tax). */
+export type ProductBuyerRow = { partnerId: number; name: string; amount: number; qty: number; lastDate: string | null };
+
+/** Who among the rep's customers bought one product (template) since `from`: amount, quantity, last purchase. */
+export function getProductBuyers(repId: number, templateId: number, from: string): Promise<ProductBuyerRow[]> {
+  return cached(`product-buyers:${repId}:${templateId}:${from}`, 30 * MINUTE, async () => {
+    const catalog = await getCatalog();
+    const rows = await readGroup(
+      "account.move.line",
+      [
+        ["move_id.move_type", "in", ["out_invoice", "out_refund"]],
+        ["parent_state", "=", "posted"],
+        ["display_type", "=", "product"],
+        ["move_id.sales_rep_id", "=", repId],
+        ["product_id.product_tmpl_id", "=", templateId],
+        ["date", ">=", from],
+        ["partner_id", "not in", icList(catalog)],
+      ],
+      ["balance:sum", "quantity:sum", "date:max"],
+      ["partner_id"],
+      { timeoutMs: 110_000 },
+    );
+    return rows
+      .map((row) => ({
+        partnerId: m2oId(row.partner_id as Many2one) ?? 0,
+        name: m2oName(row.partner_id as Many2one) ?? "—",
+        amount: Math.round(-(Number(row.balance) || 0) * 100) / 100,
+        qty: Math.round((Number(row.quantity) || 0) * 100) / 100,
+        lastDate: typeof row.date === "string" ? row.date.slice(0, 10) : null,
+      }))
+      .filter((row) => row.partnerId);
+  }, { staleMs: 6 * 60 * MINUTE });
+}
+
 export type CustomerProductTotal = { partnerId: number; templateId: number; productName: string; code: string | null; amount: number; qty: number };
 
 type OpenItemRow = { id: number; partner_id: Many2one; move_name: string | false; date: string | false; date_maturity: string | false; amount_residual: number };

@@ -258,7 +258,7 @@ private fun reasonLabel(key: String): String = when (key) {
     else -> tr("سبب تاني", "Other")
 }
 
-private fun shortDate(iso: String?, isAr: Boolean): String {
+internal fun shortDate(iso: String?, isAr: Boolean): String {
     if (iso.isNullOrBlank()) return "—"
     return try {
         val d = LocalDate.parse(iso.take(10))
@@ -336,12 +336,12 @@ private fun EmptyBox(text: String) {
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, placeholder: String? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
         singleLine = true,
-        placeholder = { Text(tr("ابحث عن عميل", "Search customer"), fontSize = 13.sp) },
+        placeholder = { Text(placeholder ?: tr("ابحث عن عميل", "Search customer"), fontSize = 13.sp) },
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(50)
     )

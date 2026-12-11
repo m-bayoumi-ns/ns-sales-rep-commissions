@@ -205,9 +205,10 @@ class ApiClient(private val store: SessionStore) {
     }
 
     /** Seller guidance (kind = "collections" | "sales") — raw JSON, parsed in ui/CustomerInsights.kt. */
-    suspend fun fetchInsight(kind: String, rep: String): ApiResult<JSONObject> = withContext(Dispatchers.IO) {
+    suspend fun fetchInsight(kind: String, rep: String, extra: Map<String, String> = emptyMap()): ApiResult<JSONObject> = withContext(Dispatchers.IO) {
         try {
-            val query = "?kind=${URLEncoder.encode(kind, "UTF-8")}&rep=${URLEncoder.encode(rep, "UTF-8")}"
+            val query = "?kind=${URLEncoder.encode(kind, "UTF-8")}&rep=${URLEncoder.encode(rep, "UTF-8")}" +
+                extra.entries.joinToString("") { (key, value) -> "&$key=${URLEncoder.encode(value, "UTF-8")}" }
             val (status, raw) = executeAuthed("/api/app/insights$query", "GET")
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (status in 200..299 && json != null && json.optBoolean("ok")) ApiResult.Success(json)

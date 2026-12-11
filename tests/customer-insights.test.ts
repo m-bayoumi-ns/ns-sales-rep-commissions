@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionPlan, instalmentCustomers, salesOpportunities } from "@/lib/commissions/customer-insights";
+import { collectionPlan, instalmentCustomers, productMatches, salesOpportunities } from "@/lib/commissions/customer-insights";
 
 const today = "2026-12-08";
 
@@ -137,5 +137,20 @@ describe("instalmentCustomers", () => {
     const rows = instalmentCustomers(items, [{ partnerId: 3, creditLimit: null, paymentTerm: "تقسيط 6 شهور" }], today);
     expect(rows[0].plans[0].instalments).toHaveLength(1);
     expect(rows[0].limitUsedPct).toBeNull();
+  });
+});
+
+describe("productMatches", () => {
+  const rows = [
+    { partnerId: 1, templateId: 10, productName: "كتان سادة خام", code: "LIN-100", amount: 50_000, qty: 100 },
+    { partnerId: 2, templateId: 10, productName: "كتان سادة خام", code: "LIN-100", amount: 20_000, qty: 40 },
+    { partnerId: 1, templateId: 11, productName: "قطيفة إيطالي", code: "VEL-7", amount: 90_000, qty: 80 },
+    { partnerId: 3, templateId: 12, productName: "كتان مشجر", code: "LIN-200", amount: -500, qty: -1 },
+  ];
+  it("matches every word of a name or code, Arabic-insensitive, biggest first, buyers counted", () => {
+    expect(productMatches(rows, "كتان").map((row) => row.templateId)).toEqual([10]); // 12 has no real buyer (return only)
+    expect(productMatches(rows, "lin 100")[0]).toMatchObject({ templateId: 10, customers: 2, amount: 70_000, qty: 140 });
+    expect(productMatches(rows, "قطيفه ايطالي")[0].templateId).toBe(11);
+    expect(productMatches(rows, " ")).toEqual([]);
   });
 });

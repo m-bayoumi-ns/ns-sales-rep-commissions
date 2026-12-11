@@ -134,7 +134,7 @@ private val TILES = listOf(
 )
 
 @Composable
-fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
+fun OdooScreen(repKey: String?, onExit: () -> Unit, onOpenAccount: () -> Unit) {
     val c = LocalNsColors.current
     val isAr = LocalIsArabic.current
     val api = LocalApiClient.current
@@ -147,6 +147,7 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
     var askLogin by remember { mutableStateOf(false) }
     var loginOpen by remember { mutableStateOf(false) }
     var unread by remember { mutableStateOf(0) }
+    var productBuyersOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(api) {
         val url = api?.let { OdooSession.base(it) }
@@ -160,6 +161,10 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
         unread = if (ok) OdooSession.announcements(b)?.let { marks.unreadCount(it) } ?: 0 else 0
     }
 
+    if (productBuyersOpen && repKey != null) {
+        ProductBuyersScreen(repKey = repKey, onClose = { productBuyersOpen = false })
+        return
+    }
     val base = baseUrl
     if (loginOpen && base != null) {
         OdooLoginPage(base, onDone = { loginOpen = false })
@@ -212,6 +217,14 @@ fun OdooScreen(onExit: () -> Unit, onOpenAccount: () -> Unit) {
                     }
                 }
             }
+        }
+        if (repKey != null) {
+            NsTileRow(
+                icon = LucideIcons.Package,
+                color = Color(0xFF0D9488),
+                title = tr("عملاء الصنف", "Product buyers"),
+                subtitle = tr("اكتب اسم أو كود صنف: مين اشتراه أكتر وآخر مرة", "Type a product: who bought it most, and when last")
+            ) { productBuyersOpen = true }
         }
         NsTileRow(
             icon = LucideIcons.WhatsApp,

@@ -325,3 +325,41 @@ export function salesOpportunities(
   const opportunities = all.filter((row) => row.signals.length > 0 && row.value > 0).sort((a, b) => b.score - a.score || b.value - a.value);
   return { opportunities, regulars: all.filter((row) => row.regular).length, customers: all.length };
 }
+
+// ---------------------------------------------------------------- product → its buyers
+export type ProductMatch = { templateId: number; name: string; code: string | null; customers: number; amount: number; qty: number };
+
+/** Arabic-friendly matching: no diacritics / tatweel, أ إ آ → ا, ى → ي, ة → ه, case-insensitive. */
+export function normalizeSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The products the rep sold whose name or code matches `query` (every word), biggest sellers first, up to 30. */
+export function productMatches(rows: { partnerId: number; templateId: number; productName: string; code: string | null; amount: number; qty: number }[], query: string): ProductMatch[] {
+  const words = normalizeSearch(query).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const byTemplate = new Map<number, ProductMatch & { buyers: Set<number> }>();
+  for (const row of rows) {
+    const entry = byTemplate.get(row.templateId) ?? { templateId: row.templateId, name: row.productName, code: row.code, customers: 0, amount: 0, qty: 0, buyers: new Set<number>() };
+    entry.amount += row.amount;
+    entry.qty += row.qty;
+    if (row.amount > 0) entry.buyers.add(row.partnerId);
+    byTemplate.set(row.templateId, entry);
+  }
+  return [...byTemplate.values()]
+    .filter((entry) => {
+      const text = normalizeSearch(`${entry.name} ${entry.code ?? ""}`);
+      return words.every((word) => text.includes(word));
+    })
+    .map(({ buyers, ...entry }) => ({ ...entry, customers: buyers.size, amount: round(entry.amount), qty: round(entry.qty) }))
+    .filter((entry) => entry.customers > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 30);
+}

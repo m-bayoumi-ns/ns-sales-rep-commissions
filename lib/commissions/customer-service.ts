@@ -2,8 +2,8 @@ import "server-only";
 import { z } from "zod";
 import type { AppUser } from "@/lib/auth/types";
 import { addDays, currentMonth, monthBounds, today as todayIso } from "@/lib/finance/core";
-import { type CollectionCustomer, collectionPlan, type CustomerNote, type InstalmentCustomer, instalmentCustomers, NOTE_REASONS, type SalesCustomer, salesOpportunities } from "./customer-insights";
-import { type DebtMovement, getCustomerInvoices, getCustomerProducts, getCustomerReceipts, getDebtMovement, getOpenItems, getPartnerCredit } from "./odoo";
+import { type CollectionCustomer, collectionPlan, type CustomerNote, type InstalmentCustomer, instalmentCustomers, NOTE_REASONS, type ProductMatch, productMatches, type SalesCustomer, salesOpportunities } from "./customer-insights";
+import { type DebtMovement, getCustomerInvoices, getCustomerProducts, getCustomerReceipts, getDebtMovement, getOpenItems, getPartnerCredit, getProductBuyers, type ProductBuyerRow } from "./odoo";
 import { customerNotesPath, readJson, writeJson } from "./storage";
 import { availableMonths, getCommissionsView, loadMonthSetup, visibleReps } from "./view";
 
@@ -65,6 +65,42 @@ export async function salesInsightFor(user: AppUser | null, repKey: string): Pro
     return { ok: true, ...salesOpportunities(invoices, products24, products12, products3, overdue60, today), asOf: today };
   } catch (error) {
     console.error("[customers] sales insight failed:", error);
+    return { ok: false };
+  }
+}
+
+export type ProductSearch = { ok: true; products: ProductMatch[] } | { ok: false };
+
+/** Products the seller sold in the last 24 months whose name or code matches the search. */
+export async function productSearchFor(user: AppUser | null, repKey: string, query: string): Promise<ProductSearch> {
+  const allowed = await allowedRep(user, repKey);
+  if (!allowed || query.trim().length < 2) return allowed ? { ok: true, products: [] } : { ok: false };
+  try {
+    const rows = await getCustomerProducts(allowed.repId, addDays(todayIso(), -730));
+    return { ok: true, products: productMatches(rows, query.slice(0, 80)) };
+  } catch (error) {
+    console.error("[products] search failed:", error);
+    return { ok: false };
+  }
+}
+
+export type ProductBuyer = ProductBuyerRow & { daysSince: number | null };
+export type ProductBuyers = { ok: true; buyers: ProductBuyer[] } | { ok: false };
+
+/** The seller's customers who bought one product in the last 24 months: biggest buyers first, with their last purchase. */
+export async function productBuyersFor(user: AppUser | null, repKey: string, templateId: number): Promise<ProductBuyers> {
+  const allowed = await allowedRep(user, repKey);
+  if (!allowed || !Number.isInteger(templateId) || templateId <= 0) return { ok: false };
+  try {
+    const today = todayIso();
+    const rows = await getProductBuyers(allowed.repId, templateId, addDays(today, -730));
+    const buyers = rows
+      .filter((row) => row.amount > 0)
+      .map((row) => ({ ...row, daysSince: row.lastDate ? Math.round((Date.parse(today) - Date.parse(row.lastDate)) / 86_400_000) : null }))
+      .sort((a, b) => b.amount - a.amount);
+    return { ok: true, buyers };
+  } catch (error) {
+    console.error("[products] buyers failed:", error);
     return { ok: false };
   }
 }
