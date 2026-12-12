@@ -98,10 +98,13 @@ async function readSwitch(no: ProjectNo): Promise<SwitchRow | null> {
   }
 }
 
-/** The newest saved choice among the projects that answer; 1 when none answers. */
-export function chooseActive(rows: (SwitchRow | null)[]): ProjectNo {
+/**
+ * The newest saved choice among the projects that answer. When none answers (a slow moment), the choice known
+ * before stays: falling back to 1 sent everyone signed in to project 2 to the switch page.
+ */
+export function chooseActive(rows: (SwitchRow | null)[], previous: ProjectNo = 1): ProjectNo {
   const known = rows.filter((row): row is SwitchRow => Boolean(row));
-  if (!known.length) return 1;
+  if (!known.length) return previous;
   known.sort((a, b) => (b.changed_at ?? "").localeCompare(a.changed_at ?? ""));
   return known[0].active === 2 ? 2 : 1;
 }
@@ -114,7 +117,7 @@ export function refreshActiveProject(): Promise<ProjectNo> {
       let no: ProjectNo = override ?? 1;
       if (!override && isProjectConfigured(2)) {
         const previous = shared.__nsSupabaseActive?.no;
-        no = chooseActive(await Promise.all([readSwitch(1), readSwitch(2)]));
+        no = chooseActive(await Promise.all([readSwitch(1), readSwitch(2)]), previous);
         if (previous && previous !== no) console.warn(`[supabase] switched: project ${previous} → ${no}`);
       }
       shared.__nsSupabaseActive = { no, at: performance.now() };
