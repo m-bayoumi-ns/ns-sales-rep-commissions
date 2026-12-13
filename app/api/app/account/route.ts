@@ -97,11 +97,8 @@ export async function POST(request: NextRequest) {
   });
   if (wrong || !signedIn.session) return json({ ok: false, reason: "wrongCurrent" }, 400);
 
-  const authed = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${signedIn.session.access_token}` } },
-  });
-  const { error: updateErr } = await authed.auth.updateUser({ password: body.newPassword });
+  // The client that just signed in holds that session in memory: updateUser needs it, a bare bearer header is not enough.
+  const { error: updateErr } = await client.auth.updateUser({ password: body.newPassword });
   if (updateErr) {
     console.error("[app account] password update failed:", updateErr.code, updateErr.message);
     const reason = passwordRefusal(updateErr);
