@@ -349,6 +349,12 @@ fun AccountScreen(
                                     "mismatch" -> "error" to tr("كلمتا المرور الجديدتان غير متطابقتين.", "The new passwords do not match.")
                                     "same" -> "error" to tr("اختر كلمة مرور مختلفة عن الحالية.", "Choose a password different from the current one.")
                                     "wrongCurrent" -> "error" to tr("كلمة المرور الحالية غير صحيحة.", "The current password is not correct.")
+                                    "weak" -> "error" to tr(
+                                        "كلمة المرور الجديدة ضعيفة: لازم تكون فيها حروف كبيرة وصغيرة وأرقام ورمز واحد على الأقل (زي ! أو # أو @).",
+                                        "The new password is too weak: use upper- and lower-case letters, numbers and at least one symbol (like ! # or @)."
+                                    )
+                                    "pwned" -> "error" to tr("كلمة المرور دي معروفة ومتسربة على الإنترنت، اختار واحدة تانية.", "This password is known from data leaks. Choose another one.")
+                                    "signed_out" -> "error" to tr("انتهت الجلسة. اخرج وادخل تاني وجرّب.", "Your session ended. Sign out, sign in again and retry.")
                                     else -> "error" to tr("تعذر تغيير كلمة المرور. حاول مرة أخرى.", "The password could not be changed. Try again.")
                                 }
                                 StatusBanner(text = msg, tone = tone)

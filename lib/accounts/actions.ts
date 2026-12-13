@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
+import { passwordRefusal, type PasswordRefusal } from "@/lib/accounts/password-error";
 import { logActivity } from "@/lib/activity";
 import { readSessionUser } from "@/lib/auth/dal";
 import { isAdmin } from "@/lib/auth/permissions";
@@ -26,7 +27,7 @@ import {
 const password = z.string().min(8).max(72);
 
 // ---------------------------------------------------------------- change own password
-export type PasswordState = { status: "idle" | "invalid" | "mismatch" | "same" | "wrongCurrent" | "saved" | "error" };
+export type PasswordState = { status: "idle" | "invalid" | "mismatch" | "wrongCurrent" | "saved" | PasswordRefusal };
 
 const passwordSchema = z.object({ current: z.string().min(1).max(200), next: password, confirm: z.string() });
 
@@ -48,8 +49,8 @@ export async function changePassword(_prev: PasswordState, formData: FormData): 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.updateUser({ password: parsed.data.next });
   if (error) {
-    console.error("[account] password update failed:", error.message);
-    return { status: "error" };
+    console.error("[account] password update failed:", error.code, error.message);
+    return { status: passwordRefusal(error) };
   }
   const { data: fresh } = await supabase.auth.getUser();
   if (user.mustChangePassword || fresh?.user?.app_metadata?.must_change_password) {

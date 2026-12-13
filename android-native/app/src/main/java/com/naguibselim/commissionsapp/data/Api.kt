@@ -322,7 +322,8 @@ class ApiClient(private val store: SessionStore) {
                 }
                 ApiResult.Success(Unit)
             } else {
-                ApiResult.Error(code = json?.optString("reason") ?: "error", status = status)
+                val reason = json?.optString("reason").orEmpty().ifEmpty { if (status == 401) "signed_out" else "error" }
+                ApiResult.Error(code = reason, status = status)
             }
         } catch (e: Throwable) {
             ApiResult.Error(code = "network_error", detail = e.localizedMessage)

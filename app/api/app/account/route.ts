@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { passwordRefusal } from "@/lib/accounts/password-error";
 import { logActivity } from "@/lib/activity";
 import { loadAppSettings } from "@/lib/accounts/app-settings";
 import { setMustChangePassword } from "@/lib/accounts/server";
@@ -102,8 +103,9 @@ export async function POST(request: NextRequest) {
   });
   const { error: updateErr } = await authed.auth.updateUser({ password: body.newPassword });
   if (updateErr) {
-    console.error("[app account] password update failed:", updateErr.message);
-    return json({ ok: false, reason: "error" }, 502);
+    console.error("[app account] password update failed:", updateErr.code, updateErr.message);
+    const reason = passwordRefusal(updateErr);
+    return json({ ok: false, reason }, reason === "error" ? 502 : 400);
   }
 
   await setMustChangePassword(user.id, false, { checkSeller: false }).catch((err) =>

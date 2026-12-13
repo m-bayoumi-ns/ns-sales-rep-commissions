@@ -862,7 +862,7 @@
     "savedForced": "Password changed — opening your commission…",
     "current": "Current password",
     "new": "New password",
-    "hint": "At least 8 characters.",
+    "hint": "At least 8 characters, with upper- and lower-case letters, numbers and a symbol (like ! or #).",
     "confirm": "Confirm new password",
     "save": "Change password",
     "errors": {
@@ -870,6 +870,8 @@
       "mismatch": "The new passwords do not match.",
       "same": "Choose a password different from the current one.",
       "wrongCurrent": "The current password is not correct.",
+      "weak": "The new password is too weak: use upper- and lower-case letters, numbers and at least one symbol (like ! # or @).",
+      "pwned": "This password is known from data leaks. Choose another one.",
       "error": "The password could not be changed. Try again.",
       "idle": "",
       "saved": ""
