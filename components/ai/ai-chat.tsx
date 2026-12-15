@@ -2,6 +2,7 @@
 
 import {
   ArrowUpIcon,
+  BotIcon,
   BrainCircuitIcon,
   CheckIcon,
   EyeIcon,
@@ -35,6 +36,8 @@ export type ChatOnPage = { path: string; read: () => PageView };
  * `page`: the chat on a page (every page but the home); questions carry the page and the list shows its chats.
  */
 export function AiChat({ open, page = null }: { open: boolean; page?: ChatOnPage | null }) {
+  // On a page it is Naguib Code with a robot; the home page keeps the brain.
+  const Icon = page ? BotIcon : BrainCircuitIcon;
   const t = useTranslations("ai");
   const locale = useLocale();
   const { chat, live, notice } = useAiState();
@@ -136,7 +139,7 @@ export function AiChat({ open, page = null }: { open: boolean; page?: ChatOnPage
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b px-4 pt-4 pb-3 sm:px-5">
         <span className="relative flex size-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-amber-400 text-white shadow-[0_8px_24px_-8px_rgb(168_85_247/0.8)]">
-          <BrainCircuitIcon aria-hidden className="size-5" />
+          <Icon aria-hidden className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{page ? t("page.title") : t("title")}</p>
@@ -216,7 +219,7 @@ export function AiChat({ open, page = null }: { open: boolean; page?: ChatOnPage
                 ) : null}
               </div>
             ) : (
-              chat.messages.map((m, i) => <Message key={`${i}-${m.jobId ?? ""}`} message={m} live={m.jobId ? live[m.jobId] : undefined} />)
+              chat.messages.map((m, i) => <Message key={`${i}-${m.jobId ?? ""}`} message={m} live={m.jobId ? live[m.jobId] : undefined} icon={Icon} />)
             )}
             {notice ? (
               <p className="rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300">{t(`errors.${notice}`)}</p>
@@ -359,7 +362,15 @@ function ChatList({
   );
 }
 
-function Message({ message, live }: { message: ChatMessage; live: AiAnswer | null | undefined }) {
+function Message({
+  message,
+  live,
+  icon: Icon,
+}: {
+  message: ChatMessage;
+  live: AiAnswer | null | undefined;
+  icon: typeof BrainCircuitIcon;
+}) {
   const t = useTranslations("ai");
   if (message.role === "user") {
     return (
@@ -381,7 +392,7 @@ function Message({ message, live }: { message: ChatMessage; live: AiAnswer | nul
   return (
     <div className="flex gap-2.5">
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-amber-400 text-white">
-        <BrainCircuitIcon aria-hidden className="size-3.5" />
+        <Icon aria-hidden className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {shown.length ? (

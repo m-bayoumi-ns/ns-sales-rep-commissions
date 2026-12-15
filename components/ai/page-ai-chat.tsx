@@ -1,6 +1,6 @@
 "use client";
 
-import { BrainCircuitIcon } from "lucide-react";
+import { BotIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -24,7 +24,8 @@ function readPage(path: string): PageView {
 }
 
 /**
- * The AI chat on every page, for the accounts with AI mode: a button at the page's corner opens the chat, which
+ * Naguib Code, the AI chat on every page, for the accounts with AI mode: a robot button on the page's right side
+ * (above the Build button where there is one) opens the chat, which
  * answers about this page (insights and decisions on what it shows, with more from the data server and Odoo).
  * `hiddenOn`: pages with their own AI chat (the main dashboard's home).
  */
@@ -51,7 +52,7 @@ export function PageAiChat({ hiddenOn = [] }: { hiddenOn?: string[] }) {
         className="fixed right-5 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-[conic-gradient(from_180deg,#7c3aed,#db2777,#f59e0b,#7c3aed)] text-white shadow-[0_10px_30px_-8px_rgb(168_85_247/0.8)] transition hover:scale-105 print:hidden"
       >
         <span aria-hidden className="absolute inset-[3px] rounded-full bg-gradient-to-br from-[#1b1236] to-[#3b0f3a]" />
-        <BrainCircuitIcon aria-hidden className="relative size-5 drop-shadow-[0_0_8px_rgb(216_180_254/0.9)]" />
+        <BotIcon aria-hidden className="relative size-6 drop-shadow-[0_0_8px_rgb(216_180_254/0.9)]" />
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:sm:max-w-xl">

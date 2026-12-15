@@ -1387,9 +1387,9 @@
     "stop": "Stop",
     "stopped": "Stopped",
     "page": {
-      "title": "Ask the AI about this page",
-      "open": "Open the AI chat for this page",
-      "intro": "The AI sees this page with its filters, suggests insights and decisions, and reads more data and Odoo when it helps the decision.",
+      "title": "Naguib Code",
+      "open": "Open Naguib Code",
+      "intro": "Naguib Code sees this page with its filters, suggests insights and decisions, and reads more data and Odoo when it helps the decision.",
       "suggest": {
         "insights": "What are the key insights on this page?",
         "decisions": "What decisions do you suggest from these numbers?",
