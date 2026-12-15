@@ -48,7 +48,7 @@ export function PageAiChat({ hiddenOn = [] }: { hiddenOn?: string[] }) {
         onClick={() => setOpen(true)}
         aria-label={t("page.open")}
         title={t("page.open")}
-        className="fixed end-5 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-[conic-gradient(from_180deg,#7c3aed,#db2777,#f59e0b,#7c3aed)] text-white shadow-[0_10px_30px_-8px_rgb(168_85_247/0.8)] transition hover:scale-105 print:hidden"
+        className="fixed right-5 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-[conic-gradient(from_180deg,#7c3aed,#db2777,#f59e0b,#7c3aed)] text-white shadow-[0_10px_30px_-8px_rgb(168_85_247/0.8)] transition hover:scale-105 print:hidden"
       >
         <span aria-hidden className="absolute inset-[3px] rounded-full bg-gradient-to-br from-[#1b1236] to-[#3b0f3a]" />
         <BrainCircuitIcon aria-hidden className="relative size-5 drop-shadow-[0_0_8px_rgb(216_180_254/0.9)]" />
