@@ -1352,5 +1352,49 @@
     "source": "From Odoo: your invoices and credit notes of the last 24 months (net of tax), biggest buyers first.",
     "back": "Back",
     "noRep": "This page is for sellers linked to an Odoo user."
+  },
+  "ai": {
+    "title": "AI data analyst",
+    "intro": "Ask about sales, customers, branches, stock or anything in Odoo. The AI reads the dashboards' data and answers with its sources.",
+    "placeholder": "Ask a question…",
+    "send": "Send",
+    "newChat": "New chat",
+    "thinking": "Thinking…",
+    "queued": "Waiting for the AI computer…",
+    "disclaimer": "Answers come from the data server and Odoo (read-only). Check important numbers on their page.",
+    "offlineHint": "The AI computer is off. Turn it on (with Ollama running) to ask.",
+    "status": {
+      "checking": "Checking…",
+      "online": "Online · {model}",
+      "offline": "Offline",
+      "onlinePlain": "Online"
+    },
+    "errors": {
+      "offline": "The AI computer is off right now — try again when it's on.",
+      "error": "Something went wrong while answering. Try again.",
+      "timeout": "The answer took too long. Try a narrower question.",
+      "notFound": "This chat wasn't found. Start a new chat."
+    },
+    "chats": {
+      "button": "Chats",
+      "mine": "My chats",
+      "all": "All users",
+      "loading": "Loading…",
+      "empty": "No chats yet.",
+      "readOnly": "{name}'s chat — view only",
+      "questions": "{count, plural, one {# question} other {# questions}}"
+    },
+    "stop": "Stop",
+    "stopped": "Stopped",
+    "page": {
+      "title": "Ask the AI about this page",
+      "open": "Open the AI chat for this page",
+      "intro": "The AI sees this page with its filters, suggests insights and decisions, and reads more data and Odoo when it helps the decision.",
+      "suggest": {
+        "insights": "What are the key insights on this page?",
+        "decisions": "What decisions do you suggest from these numbers?",
+        "risks": "Any problems or risks I should watch here?"
+      }
+    }
   }
 }
