@@ -1396,5 +1396,10 @@
         "risks": "Any problems or risks I should watch here?"
       }
     }
+  },
+  "odooHealth": {
+    "title": "Odoo isn't answering right now.",
+    "lastUpdate": "The figures are from the last update, {date}; they update by themselves when Odoo is back.",
+    "noDate": "The figures are from the last update; they update by themselves when Odoo is back."
   }
 }

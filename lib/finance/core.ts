@@ -143,7 +143,10 @@ function remember(key: string, at: number, value: unknown) {
   if (kept.size > 500) kept.delete(kept.keys().next().value!);
 }
 
-/** The newest copy: the server's / another instance's when young enough (`maxAge`), else read Odoo and save it. */
+/**
+ * The newest copy: the server's / another instance's when young enough (`maxAge`), else read Odoo and save it — and
+ * when Odoo fails, the last copy of any age.
+ */
 function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Promise<T> {
   const inFlight = loading.get(key) as Promise<T> | undefined;
   if (inFlight) return inFlight;
@@ -153,11 +156,20 @@ function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Prom
       remember(key, copy.at, copy.value);
       return copy.value;
     }
-    const result = await load();
-    const at = Date.now();
-    remember(key, at, result);
-    background(writeShared(key, at, result));
-    return result;
+    try {
+      const result = await load();
+      const at = Date.now();
+      remember(key, at, result);
+      background(writeShared(key, at, result));
+      return result;
+    } catch (error) {
+      // Odoo didn't answer: the last copy, however old, rather than an error (the page says when it was updated).
+      const last = copy ?? (kept.get(key) ? { value: kept.get(key)!.value as T } : null);
+      if (!last) throw error;
+      console.error(`[cache] ${key}: Odoo failed, showing the last copy:`, error);
+      if (copy) remember(key, copy.at, copy.value);
+      return last.value;
+    }
   })().finally(() => loading.delete(key));
   loading.set(key, value);
   return value;
