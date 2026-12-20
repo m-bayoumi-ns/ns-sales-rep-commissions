@@ -1373,7 +1373,8 @@
       "offline": "The AI computer is off right now — try again when it's on.",
       "error": "Something went wrong while answering. Try again.",
       "timeout": "The answer took too long. Try a narrower question.",
-      "notFound": "This chat wasn't found. Start a new chat."
+      "notFound": "This chat wasn't found. Start a new chat.",
+      "limit": "You've used today's Naguib Code questions. You can ask again tomorrow."
     },
     "chats": {
       "button": "Chats",

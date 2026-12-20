@@ -13,7 +13,7 @@ type State = {
   chat: AiChat | null;
   /** The answer being written for a pending message of the open chat (by job id). */
   live: Record<string, AiAnswer | null>;
-  notice: "offline" | "error" | "timeout" | "notFound" | null;
+  notice: "limit" | "offline" | "error" | "timeout" | "notFound" | null;
 };
 
 const KEY = "ns-ai-mode";

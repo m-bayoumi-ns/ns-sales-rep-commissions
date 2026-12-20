@@ -123,7 +123,7 @@ export function AiChat({ open, page = null }: { open: boolean; page?: ChatOnPage
     setNotice(null);
     try {
       const res = await askAi(text, chat?.id ?? null, locale, page ? page.read() : null);
-      if ("error" in res) setNotice(res.error === "offline" ? "offline" : res.error === "notFound" ? "notFound" : "error");
+      if ("error" in res) setNotice(res.error === "empty" ? "error" : res.error);
       else {
         setDraft("");
         openChat(res.chat);

@@ -18,6 +18,7 @@ import {
   type AiWorker,
   type PageView,
 } from "./jobs";
+import { aiAllowance } from "./limit";
 
 async function aiUser() {
   const user = await requireUser();
@@ -56,10 +57,11 @@ export async function askAi(
   chatId: string | null,
   locale: string,
   view: PageView | null = null,
-): Promise<{ id: string; chat: AiChat } | { error: "empty" | "offline" | "notFound" }> {
+): Promise<{ id: string; chat: AiChat } | { error: "empty" | "limit" | "offline" | "notFound" }> {
   const user = await aiUser();
   const text = String(question ?? "").trim().slice(0, MAX_QUESTION);
   if (!text) return { error: "empty" };
+  if (!(await aiAllowance(user)).allowed) return { error: "limit" };
   if (!(await workerStatus()).online) return { error: "offline" };
   const res = await ask(user, text, chatId ? String(chatId) : null, locale === "ar" ? "ar" : "en", view && typeof view === "object" ? view : null);
   return res ? { id: res.jobId, chat: chatForViewer(res.chat, isAiAdmin(user))! } : { error: "notFound" };
