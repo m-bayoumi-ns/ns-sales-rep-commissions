@@ -3,46 +3,34 @@ import type { AppUser } from "@/lib/auth/types";
 import { listFiles, readJson } from "@/lib/data/data-store";
 
 /**
- * The daily limit on AI questions (Naguib Code and the AI home), the same on every ns-* site and in the Android app:
- * the limits are one file on the data server, set in the main dashboard's Settings → General, and a user's questions
- * today are counted from their chats there (every site and the app write them), so asking on another site or in the
- * app uses up the same allowance. The day is Cairo's.
+ * The daily limit on AI questions (Naguib Code and the AI home), the same on every ns-* site and in the Android app.
+ * Each account's limit is set with its AI mode in the main dashboard's Settings | Users and kept in one file on the
+ * data server; a user's questions today are counted from their chats there (every site and the app write them), so
+ * asking on another site or in the app uses up the same allowance. The day is Cairo's.
  *
  * This file is the same in every ns-* site that has the AI chat: change it everywhere together.
  */
 export const AI_LIMITS_KEY = "_ai/limits.json";
 export const MAX_DAILY_LIMIT = 1_000;
+/** An account given AI mode without a limit saved for it yet; super admins have none unless one is saved. */
+export const DEFAULT_DAILY_LIMIT = 3;
 
-export type AiLimits = {
-  /** Questions a day for every account (null: no limit). */
-  daily: number | null;
-  /** Super admins are counted too. */
-  admins: boolean;
-  /** An account's own limit by user id, in place of `daily` (null: no limit for that account). */
-  users: Record<string, number | null>;
-  updatedAt?: string;
-  updatedBy?: string;
-};
-
-/** Before the limits are first saved in Settings: 3 questions a day, super admins without a limit. */
-export const DEFAULT_LIMITS: AiLimits = { daily: 3, admins: false, users: {} };
+/** Questions a day by user id (null: no limit). */
+export type AiLimits = Record<string, number | null>;
+type LimitsFile = { users?: Record<string, unknown>; updatedAt?: string; updatedBy?: string };
 
 const count = (value: unknown): number | null =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_DAILY_LIMIT ? value : null;
 
 export async function readAiLimits(): Promise<AiLimits> {
-  const file = await readJson<Partial<AiLimits>>(AI_LIMITS_KEY).catch(() => null);
-  if (!file) return DEFAULT_LIMITS;
-  const users: Record<string, number | null> = {};
-  for (const [id, value] of Object.entries(file.users ?? {})) users[id] = count(value);
-  return { daily: count(file.daily), admins: file.admins === true, users, updatedAt: file.updatedAt, updatedBy: file.updatedBy };
+  const file = await readJson<LimitsFile>(AI_LIMITS_KEY).catch(() => null);
+  return Object.fromEntries(Object.entries(file?.users ?? {}).map(([id, value]) => [id, count(value)]));
 }
 
 /** The account's questions a day, or null when it has no limit. */
-export function limitFor(user: AppUser, limits: AiLimits): number | null {
-  if (user.id in limits.users) return limits.users[user.id];
-  if (user.permissionType === "super_admin" && !limits.admins) return null;
-  return limits.daily;
+export function limitFor(user: Pick<AppUser, "id" | "permissionType">, limits: AiLimits): number | null {
+  if (user.id in limits) return limits[user.id];
+  return user.permissionType === "super_admin" ? null : DEFAULT_DAILY_LIMIT;
 }
 
 const cairoDay = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(at);
