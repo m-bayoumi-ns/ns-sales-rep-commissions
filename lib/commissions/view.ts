@@ -1,6 +1,6 @@
 import "server-only";
 import type { AppUser } from "@/lib/auth/types";
-import { cached, currentMonth, daysBetween, MINUTE, monthBounds, today } from "@/lib/finance/core";
+import { cached, currentMonth, dataTime, daysBetween, MINUTE, monthBounds, today, trackDataTime } from "@/lib/finance/core";
 import { calculate, isNsProductRule, lineCommissionBasis, productRuleFor, project, unitPricesAfterDiscount, type Regime, type RepResult, type RoleInput, tierIndex } from "./engine";
 import { cleanRepName, matchRep, normalizeName } from "./names";
 import { autoMatchProducts, getCollections, getRepCandidates, getReceivables, getSalesLines, getUserNames, type OdooRep, type RepSaleLine } from "./odoo";
@@ -300,7 +300,11 @@ function bucketOf(settings: CommissionSettings, line: RepSaleLine, regime: Regim
   return index >= 0 ? { bucket: String.fromCharCode(65 + index), rate } : { bucket: "none", rate: 0 };
 }
 
-export async function getCommissionsView(user: AppUser, month: string, repKey: string | undefined, includeRowData = false): Promise<CommissionsView> {
+export function getCommissionsView(user: AppUser, month: string, repKey: string | undefined, includeRowData = false): Promise<CommissionsView> {
+  return trackDataTime(() => buildCommissionsView(user, month, repKey, includeRowData));
+}
+
+async function buildCommissionsView(user: AppUser, month: string, repKey: string | undefined, includeRowData = false): Promise<CommissionsView> {
   const clock = monthClock(month);
   const setup = await loadMonthSetup(month);
   const { settings } = setup.stored;
@@ -455,7 +459,7 @@ export async function getCommissionsView(user: AppUser, month: string, repKey: s
   }
 
   return {
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: dataTime(),
     clock,
     months: await availableMonths(),
     settings,

@@ -90,4 +90,19 @@ describe("Odoo reads: pulled on the data server, read on Vercel", () => {
     expect(load).toHaveBeenCalledTimes(1);
     expect(disk.get("a")?.value).toBe("fresh");
   });
+
+  it("Odoo down: the last copy of any age is shown, and Odoo is tried again after a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    disk.set("old", { at: Date.now() - 2 * 24 * 60 * MINUTE, value: "old" });
+    const load = vi.fn(async (): Promise<string> => {
+      throw new Error("odoo down");
+    });
+    expect(await cached("old", 5 * MINUTE, load)).toBe("old");
+    expect(await cached("old", 5 * MINUTE, load)).toBe("old");
+    expect(load).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + MINUTE + 1000);
+    expect(await cached("old", 5 * MINUTE, load)).toBe("old");
+    expect(load).toHaveBeenCalledTimes(2);
+    await expect(cached("none", 5 * MINUTE, load)).rejects.toThrow("odoo down");
+  });
 });

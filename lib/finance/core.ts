@@ -1,5 +1,6 @@
 /** Shared helpers of the financial reports: months, the Odoo read cache, branch matching. */
 import { after } from "next/server";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type CacheStatus, readCacheStatus, readShared, writeShared } from "@/lib/cache/shared";
 import { cairoNow, diffDays } from "@/lib/metrics/dates";
 
@@ -62,13 +63,18 @@ export function daysBetween(from: string, to: string): number {
 //     in the background (the page keeps the copy it has until then);
 //   - for a read the server doesn't pull (one seller's customers, product search…): uses a saved copy younger than
 //     `ttlMs` (another instance's), else reads Odoo once and saves it for the others; after `ttlMs` the last copy is
-//     still shown for up to `staleMs` (default: `ttlMs`) while a fresh one is read in the background.
+//     still shown for up to `staleMs` (default: `ttlMs`) while a fresh one is read in the background;
+//   - when Odoo is down or slow (no answer within WAIT_MS) and a copy exists, the last copy is shown whatever its
+//     age, and Odoo is tried again at most once a minute; dataTime() gives the time of the oldest copy a page's build used.
 // On the data server itself (NS_CACHE_SERVER=1) every call reads Odoo and saves the copy, once per round.
-type Kept = { at: number; value: unknown; refreshing: boolean };
+type Kept = { at: number; value: unknown; refreshing: boolean; failedAt?: number };
 const store = globalThis as typeof globalThis & { __commissionsKept?: Map<string, Kept>; __cacheStatus?: { at: number; value: Promise<CacheStatus | null> } };
 const kept = (store.__commissionsKept ??= new Map<string, Kept>());
 const loading = new Map<string, Promise<unknown>>();
 const STATUS_MS = 60_000;
+/** With a copy to fall back on, a page waits this long for Odoo; after a failure Odoo is tried again after RETRY_MS. */
+const WAIT_MS = 12_000;
+const RETRY_MS = 60_000;
 
 function cacheStatus(): Promise<CacheStatus | null> {
   const memo = store.__cacheStatus;
@@ -79,6 +85,24 @@ function cacheStatus(): Promise<CacheStatus | null> {
 }
 
 export const isCacheServer = () => process.env.NS_CACHE_SERVER === "1";
+
+/** Inside trackDataTime(): the time of the oldest copy that build was given. */
+const tracking = new AsyncLocalStorage<{ oldest: number }>();
+function used(at: number) {
+  const seen = tracking.getStore();
+  if (seen && at < seen.oldest) seen.oldest = at;
+}
+
+/** Runs a page's build, so dataTime() inside it can say when its data was read. */
+export function trackDataTime<T>(build: () => Promise<T>): Promise<T> {
+  return tracking.run({ oldest: Infinity }, build);
+}
+
+/** When the data a build (trackDataTime) shows was read from Odoo: its oldest copy (now if it read none). */
+export function dataTime(): string {
+  const oldest = tracking.getStore()?.oldest ?? Infinity;
+  return new Date(Number.isFinite(oldest) ? oldest : Date.now()).toISOString();
+}
 
 /** Forgets every copy this server keeps (tests). */
 export function clearCache() {
@@ -138,12 +162,48 @@ function localCached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pro
 }
 
 // ── On Vercel ──
-function remember(key: string, at: number, value: unknown) {
-  kept.set(key, { at, value, refreshing: false });
+function remember(key: string, at: number, value: unknown, failedAt?: number) {
+  kept.set(key, { at, value, refreshing: false, failedAt });
   if (kept.size > 500) kept.delete(kept.keys().next().value!);
 }
 
-/** The newest copy: the server's / another instance's when young enough (`maxAge`), else read Odoo and save it. */
+const failedRecently = (hit: Kept | undefined) => hit?.failedAt != null && Date.now() - hit.failedAt < RETRY_MS;
+
+/** Reads Odoo now and saves the copy for the other instances. */
+async function pull<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const result = await load();
+  const at = Date.now();
+  remember(key, at, result);
+  background(writeShared(key, at, result));
+  return result;
+}
+
+/**
+ * Reads Odoo now; with an older copy to fall back on (`last`), shows that copy instead when Odoo fails or gives no
+ * answer within WAIT_MS (the read then goes on in the background and its copy is used once it arrives).
+ */
+async function pullOrLast<T>(key: string, load: () => Promise<T>, last: { at: number; value: unknown } | null): Promise<T> {
+  if (!last) return pull(key, load);
+  const reading = pull(key, load);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    reading.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    ),
+    new Promise<{ slow: true }>((resolve) => {
+      timer = setTimeout(() => resolve({ slow: true }), WAIT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if ("value" in outcome) return outcome.value;
+  if ("error" in outcome) console.error(`[cache] reading ${key} failed, showing the copy from ${new Date(last.at).toISOString()}:`, outcome.error);
+  else background(reading.catch((error) => console.error(`[cache] reading ${key} failed:`, error)));
+  remember(key, last.at, last.value, Date.now());
+  return last.value as T;
+}
+
+/** The newest copy: the server's / another instance's when young enough (`maxAge`), else read Odoo and save it
+ * (or, when Odoo fails or is slow, the last copy of any age). */
 function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Promise<T> {
   const inFlight = loading.get(key) as Promise<T> | undefined;
   if (inFlight) return inFlight;
@@ -153,11 +213,9 @@ function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Prom
       remember(key, copy.at, copy.value);
       return copy.value;
     }
-    const result = await load();
-    const at = Date.now();
-    remember(key, at, result);
-    background(writeShared(key, at, result));
-    return result;
+    const hit = kept.get(key);
+    const last = hit && (!copy || hit.at >= copy.at) ? hit : copy;
+    return pullOrLast(key, load, last ?? null);
   })().finally(() => loading.delete(key));
   loading.set(key, value);
   return value;
@@ -170,11 +228,17 @@ function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Prom
 export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, options: { staleMs?: number; local?: boolean } = {}): Promise<T> {
   if (options.local) return localCached(key, ttlMs, load);
   if (isCacheServer()) return produce(key, load);
+  const value = await shared(key, ttlMs, load, options.staleMs ?? ttlMs);
+  used(kept.get(key)?.at ?? Date.now());
+  return value;
+}
+
+async function shared<T>(key: string, ttlMs: number, load: () => Promise<T>, staleMs: number): Promise<T> {
   const status = await cacheStatus();
   const serverAt = status?.keys[key];
   const hit = kept.get(key);
   const refresh = (maxAge: number) => {
-    if (!hit || hit.refreshing) return;
+    if (!hit || hit.refreshing || failedRecently(hit)) return;
     hit.refreshing = true;
     background(
       fetchCopy(key, maxAge, load).catch((error) => {
@@ -195,7 +259,7 @@ export async function cached<T>(key: string, ttlMs: number, load: () => Promise<
   if (hit) {
     const age = Date.now() - hit.at;
     if (age < ttlMs) return hit.value as T;
-    if (age < ttlMs + (options.staleMs ?? ttlMs)) {
+    if (age < ttlMs + staleMs || failedRecently(hit)) {
       refresh(ttlMs);
       return hit.value as T;
     }
