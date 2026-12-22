@@ -667,22 +667,6 @@
     "odooRefresh": {
       "title": "Odoo data refresh",
       "description": "Our data server pulls Odoo (the reps' sales, collections and customer debt for the open month and the one before) every period you choose here and keeps it. The site and the app read that saved copy, so pages open faster and Vercel spends nothing on pulling. Pulls are read-only.",
-      "every": "Refresh every:",
-      "hoursShort": "{n} h",
-      "custom": "or set:",
-      "hoursUnit": "hours",
-      "hoursRange": "From 0.25 to 168 hours.",
-      "save": "Save",
-      "saved": "Saved. The server follows the new period within a minute.",
-      "pullNow": "Pull from Odoo now",
-      "pulled": "Done. The server pulls everything from Odoo within a minute; pages take the new data once it's saved.",
-      "lastPull": "Last manual pull: {date}",
-      "errors": {
-        "auth": "Couldn't verify your session. Sign in again and retry.",
-        "forbidden": "Only an administrator can change this setting.",
-        "invalid": "The requested setting isn't valid.",
-        "failed": "Couldn't save the setting. Try again."
-      },
       "current": "Current: the server pulls every {hours} h.",
       "server": {
         "up": "The refresh server is running",
@@ -692,7 +676,10 @@
         "failed": "Not pulled: {names} — tried again every 5 minutes",
         "seen": "Server last seen: {date}"
       },
-      "minutesShort": "{n} min"
+      "currentMinutes": "Now: the server pulls every {minutes} minutes.",
+      "paused": "Pulling Odoo is paused; pages show the last saved copy.",
+      "outside": "Outside the pull hours now; pulls resume when the hours start.",
+      "manage": "Set the schedule on ns-pulling-data's Odoo pull schedule page"
     }
   },
   "app2": {

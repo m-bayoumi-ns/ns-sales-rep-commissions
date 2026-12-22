@@ -1,32 +1,17 @@
 import "server-only";
-import { dataServerConfigured, readJson, writeJson } from "@/lib/data/data-store";
+import { dataServerConfigured, readJson } from "@/lib/data/data-store";
+import { cleanOdooPull, ODOO_PULL_KEY, type OdooPullSettings, type ProjectPullRule, projectPullRule } from "@/lib/odoo-pull";
 
 /**
- * How often the data server pulls Odoo again (chosen by admins in Settings). The pull runs on the server
- * (scripts/cache-server.ts), not on Vercel: the site reads the copies the server saved (lib/finance/core.ts cached()).
- * `refreshedAt` ("Pull now") makes the server pull everything again within a minute.
+ * When the data server pulls Odoo again for this project: the period, "Pull now", the pause and the working hours.
+ * Set for every project in one place, ns-pulling-data's page "مواعيد سحب أودو" (App_Settings/odoo-pull.json);
+ * the refresher (scripts/cache-server.ts) reads it every minute and Settings here only shows it.
  */
-export type OdooRefresh = { hours: number; refreshedAt: string | null };
-export const MIN_REFRESH_HOURS = 0.25;
-export const MAX_REFRESH_HOURS = 168;
-export const DEFAULT_REFRESH: OdooRefresh = { hours: 0.5, refreshedAt: null };
-
-const KEY = `${process.env.COMMISSIONS_FOLDER || "ns-sales-rep-commissions"}/odoo-refresh.json`;
-
-function clean(raw: Partial<OdooRefresh> | null): OdooRefresh {
-  if (!raw) return DEFAULT_REFRESH;
-  const hours = typeof raw.hours === "number" && Number.isFinite(raw.hours) ? Math.min(MAX_REFRESH_HOURS, Math.max(MIN_REFRESH_HOURS, raw.hours)) : DEFAULT_REFRESH.hours;
-  const refreshedAt = typeof raw.refreshedAt === "string" && !Number.isNaN(Date.parse(raw.refreshedAt)) ? raw.refreshedAt : null;
-  return { hours, refreshedAt };
-}
+export type OdooRefresh = ProjectPullRule;
+export const ODOO_PULL_PROJECT = "ns-sales-rep-commissions";
+export const DEFAULT_REFRESH: OdooRefresh = projectPullRule(cleanOdooPull(null), ODOO_PULL_PROJECT);
 
 export async function readOdooRefresh(): Promise<OdooRefresh> {
   if (!dataServerConfigured()) return DEFAULT_REFRESH;
-  return clean(await readJson<Partial<OdooRefresh>>(KEY));
-}
-
-export async function writeOdooRefresh(change: (current: OdooRefresh) => OdooRefresh): Promise<OdooRefresh> {
-  const next = clean(change(await readOdooRefresh()));
-  await writeJson(KEY, next);
-  return next;
+  return projectPullRule(cleanOdooPull(await readJson<Partial<OdooPullSettings>>(ODOO_PULL_KEY)), ODOO_PULL_PROJECT);
 }
