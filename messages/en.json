@@ -666,20 +666,22 @@
     },
     "odooRefresh": {
       "title": "Odoo data refresh",
-      "description": "Our data server pulls Odoo (the reps' sales, collections and customer debt for the open month and the one before) every period you choose here and keeps it. The site and the app read that saved copy, so pages open faster and Vercel spends nothing on pulling. Pulls are read-only.",
-      "current": "Current: the server pulls every {hours} h.",
+      "description": "At night the server pulls the reps' sales, collections and debt for the open and previous month from Odoo and saves them. During the day it pulls only the open month's sales and collections. The pull is read-only.",
       "server": {
         "up": "The refresh server is running",
         "down": "The refresh server isn't running right now — pages show the last saved copy",
         "lastRound": "Last pull: {date} (took {seconds} s)",
         "next": "next: {date}",
         "failed": "Not pulled: {names} — tried again every 5 minutes",
-        "seen": "Server last seen: {date}"
+        "seen": "Server last seen: {date}",
+        "lastFull": "Last full pull: {date}",
+        "lastQuick": "Last quick pull: {date}"
       },
-      "currentMinutes": "Now: the server pulls every {minutes} minutes.",
       "paused": "Pulling Odoo is paused; pages show the last saved copy.",
-      "outside": "Outside the pull hours now; pulls resume when the hours start.",
-      "manage": "Set the schedule on ns-pulling-data's Odoo pull schedule page"
+      "manage": "Set the schedule on ns-pulling-data's Odoo pull schedule page",
+      "quick": "Quick pull of today's data:",
+      "every": "every {minutes} min from {from} to {to}",
+      "full": "Full pull at night:"
     }
   },
   "app2": {

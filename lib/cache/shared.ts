@@ -75,8 +75,11 @@ export type CacheStatus = {
   seenAt: number;
   /** cache key → time of the copy on the server. */
   keys: Record<string, number>;
-  round: { startedAt: number; finishedAt: number; seconds: number; failed: string[] } | null;
+  round: { startedAt: number; finishedAt: number; seconds: number; failed: string[]; kind?: "full" | "quick" } | null;
   nextAt: number | null;
+  /** Start of the last full (night) and quick (day) pull. */
+  fullAt?: number;
+  quickAt?: number;
 };
 
 const STATUS = `${FOLDER}/_status.json`;

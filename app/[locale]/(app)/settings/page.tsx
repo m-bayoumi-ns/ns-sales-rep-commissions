@@ -59,7 +59,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/[lo
   return (
     <div className="flex flex-col gap-5">
       <PageHeading title={t("title")} eyebrow={t("eyebrow")} subtitle={t("description")} />
-      <OdooPullStatus rule={odooRefresh} status={cacheStatus ? { seenAt: cacheStatus.seenAt, round: cacheStatus.round, nextAt: cacheStatus.nextAt } : null} />
+      <OdooPullStatus rule={odooRefresh} status={cacheStatus ? { seenAt: cacheStatus.seenAt, round: cacheStatus.round, nextAt: cacheStatus.nextAt, fullAt: cacheStatus.fullAt, quickAt: cacheStatus.quickAt } : null} />
       <MonthBar months={[...new Set([next, ...months])]} month={month} live={false} showStatus={false} />
       <SettingsForm
         key={`${month}:${setup.stored.settings.updatedAt ?? setup.stored.source}`}

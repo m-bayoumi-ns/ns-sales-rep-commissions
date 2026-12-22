@@ -8,9 +8,8 @@
  *
  *  Every minute:
  *   - reads its pull schedule (App_Settings/odoo-pull.json, set on ns-pulling-data's page "مواعيد سحب أودو"):
- *     pull every N hours, "Pull now", paused, working hours;
- *   - pulls everything again (lib/cache/jobs.ts) when the period has passed, "Pull now" was pressed,
- *     or a new day started (the open month changes on the 1st);
+ *     the quick pull times by day, the full pull at night, "Pull now", paused (lib/odoo-pull.ts duePull);
+ *   - full pull: every job; quick pull: only the jobs marked quick (today's data);
  *   - tries jobs that failed again every 5 minutes;
  *   - writes App_Cache/ns-sales-rep-commissions/_status.json: the time of every copy (the site checks it) and the
  *     last round.
@@ -19,7 +18,7 @@
  */
 import { cacheJobs, type CacheJob } from "@/lib/cache/jobs";
 import { DEFAULT_REFRESH, type OdooRefresh, readOdooRefresh } from "@/lib/cache/refresh";
-import { pullBlocked } from "@/lib/odoo-pull";
+import { duePull, nextPulls } from "@/lib/odoo-pull";
 import { type CacheStatus, readCacheStatus, writeCacheStatus } from "@/lib/cache/shared";
 import { listFiles, removeFiles } from "@/lib/data/data-store";
 import { startRound } from "@/lib/finance/core";
@@ -34,11 +33,10 @@ const RETRY_MS = 5 * 60_000;
 const FOLDER = "App_Cache/ns-sales-rep-commissions/";
 
 const log = (...parts: unknown[]) => console.log(new Date().toISOString(), ...parts);
-const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runJobs(jobs: CacheJob[]) {
-  const finish = startRound();
+async function runJobs(jobs: CacheJob[], quick = false) {
+  const finish = startRound(quick);
   const startedAt = Date.now();
   const failed: string[] = [];
   for (const job of jobs) {
@@ -77,43 +75,32 @@ async function main() {
   for (;;) {
     try {
       settings = await readOdooRefresh().catch(() => settings);
-      const periodMs = settings.hours * 3_600_000;
       const last = status.round;
-      const pullNow = settings.refreshedAt ? Date.parse(settings.refreshedAt) : 0;
-      const reason = !last
-        ? "first round"
-        : Date.now() - last.finishedAt >= periodMs
-          ? `every ${settings.hours} h`
-          : pullNow > last.startedAt
-            ? "Pull now"
-            : day(Date.now()) !== day(last.startedAt)
-              ? "new day"
-              : null;
-
-      // Paused, or outside the working hours (ns-pulling-data's page "مواعيد سحب أودو"): no pulls.
-      // "Pull now" still runs outside the working hours, not while paused.
-      const blocked = pullBlocked(settings, new Date());
-      const may = !blocked || (blocked === "outside_window" && Boolean(last && pullNow > last.startedAt));
+      const due = duePull(settings, { fullAt: status.fullAt ?? null, quickAt: status.quickAt ?? null }, Date.now());
 
       let changed = false;
-      if (reason && may) {
-        log(`round (${reason})`);
-        const result = await runJobs(cacheJobs());
+      if (due) {
+        log(`${due.kind} pull (${due.reason})`);
+        const jobs = cacheJobs();
+        const result = await runJobs(due.kind === "full" ? jobs : jobs.filter((job) => job.quick), due.kind === "quick");
+        if (due.kind === "full") status.fullAt = result.round.startedAt;
+        else status.quickAt = result.round.startedAt;
         Object.assign(status.keys, result.keys);
-        status.round = result.round;
-        log(`round done in ${result.round.seconds} s${result.round.failed.length ? `, failed: ${result.round.failed.join(", ")}` : ""}`);
+        status.round = { ...result.round, kind: due.kind };
+        log(`${due.kind} pull done in ${result.round.seconds} s${result.round.failed.length ? `, failed: ${result.round.failed.join(", ")}` : ""}`);
         await prune(status).catch((error) => log("prune failed:", error));
         changed = true;
-      } else if (!blocked && last?.failed.length && Date.now() - Math.max(last.finishedAt, lastRetry) >= RETRY_MS) {
+      } else if (!settings.paused && last?.failed.length && Date.now() - Math.max(last.finishedAt, lastRetry) >= RETRY_MS) {
         lastRetry = Date.now();
         log(`retrying: ${last.failed.join(", ")}`);
-        const result = await runJobs(cacheJobs().filter((job) => last.failed.includes(job.name)));
+        const result = await runJobs((cacheJobs()).filter((job) => last.failed.includes(job.name)));
         Object.assign(status.keys, result.keys);
         last.failed = result.round.failed;
         changed = true;
       }
 
-      status.nextAt = status.round && !blocked ? status.round.finishedAt + periodMs : null;
+      const next = nextPulls(settings, Date.now());
+      status.nextAt = next ? Math.min(next.full, next.quick ?? Infinity) : null;
       if (changed || Date.now() - lastWrite >= ALIVE_MS) {
         status.seenAt = Date.now();
         await writeCacheStatus(status);

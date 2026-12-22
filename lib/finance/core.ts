@@ -126,7 +126,15 @@ let round: Map<string, Promise<unknown>> | null = null;
 let pulled: Record<string, number> = {};
 
 /** Starts a refresh round (scripts/cache-server.ts); returns the keys pulled in it with their times when it ends. */
-export function startRound(): () => Record<string, number> {
+/**
+ * A quick (day) pull re-reads only what changes during the day: a read whose copy may be this old or older (catalogs,
+ * field lists, rep lists …) is taken from the copy already on the data server instead of Odoo, when there is one.
+ */
+const SLOW_MS = 30 * 60_000;
+let quickRound = false;
+
+export function startRound(quick = false): () => Record<string, number> {
+  quickRound = quick;
   round = new Map();
   pulled = {};
   return () => {
@@ -135,10 +143,14 @@ export function startRound(): () => Record<string, number> {
   };
 }
 
-function produce<T>(key: string, load: () => Promise<T>): Promise<T> {
+function produce<T>(key: string, load: () => Promise<T>, ttlMs: number): Promise<T> {
   const memo = round?.get(key) as Promise<T> | undefined;
   if (memo) return memo;
   const value = (async () => {
+    if (quickRound && ttlMs >= SLOW_MS) {
+      const saved = await readShared<T>(key).catch(() => null);
+      if (saved) return saved.value;
+    }
     const result = await load();
     const at = Date.now();
     await writeShared(key, at, result);
@@ -227,7 +239,7 @@ function fetchCopy<T>(key: string, maxAge: number, load: () => Promise<T>): Prom
  */
 export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, options: { staleMs?: number; local?: boolean } = {}): Promise<T> {
   if (options.local) return localCached(key, ttlMs, load);
-  if (isCacheServer()) return produce(key, load);
+  if (isCacheServer()) return produce(key, load, ttlMs);
   const value = await shared(key, ttlMs, load, options.staleMs ?? ttlMs);
   used(kept.get(key)?.at ?? Date.now());
   return value;
